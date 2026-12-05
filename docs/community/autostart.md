@@ -143,29 +143,13 @@ pnpm autostart uninstall
 
 ### One-command local deployment / 一键本机部署
 
-`pnpm deploy:local [--config <path>] [--env-file <path>]` installs frozen dependencies, builds, preflights and registers current-user startup before checking configured autoStart apps. Windows can reuse an existing installation with no options. Use explicit managed/external objects from [Web integrations](web-integrations.md), not URL strings. Local ports default to Code 8000 and Harness 3080; a phone cannot reach the host through its own loopback. DNS/TLS/NAS requires separate first-time setup. Explicit interactive `pnpm app:authorize <vscodeWeb|harness>` displays the private local first-sign-in URL; do not record/share it.
+`pnpm deploy:local [--config <path>] [--env-file <path>]` installs frozen dependencies, builds, runs preflight, registers current-user startup, verifies the started Agent through `/api/v1/health`, and performs one authenticated login with the configured `tokenEnv`. Windows can reuse an existing installation with no options. Autostart restores the Agent service only; it does not preserve an old PTY across an OS reboot.
 
-上述命令完成本机构建、预检、自启和就绪检查，Windows 无参数复用安装路径；应用采用明确对象配置。Code/Harness 默认回环端口为 8000/3080，远程入口可选使用单一内网 IP 网关。本机明确执行交互授权命令可获取私有首次登录地址，勿记录或分享。自启不表示 OS 重启后旧终端存活。
+上述命令依次完成冻结依赖安装、构建、预检、当前用户自启动注册，通过 `/api/v1/health` 验证 Agent 已就绪，并用配置的 `tokenEnv` 执行一次真实登录校验；Windows 无参数时复用已有安装路径。自启动只恢复 Agent 服务，不代表 OS 重启后旧 PTY 仍存在。
 
 
 ### Reverse proxy to private VPN HTTP / 反代切换到 VPN 内网 HTTP
 
-For direct private-IPv4 HTTP over a WireGuard/private route, replace the entire `server.exposure` object with `{ mode: lan }`, removing reverseProxy-only listenHost/origins fields. Preserve authentication, port and integrations, then run `pnpm deploy:local`. This selects exact host-private Origins and HTTP-compatible cookies; a VPN does not change browser Origin or HTTPS Cookie requirements. Restricting access to VPN peers still requires operator firewall/routing rules.
+For direct private-IPv4 HTTP over a WireGuard/private route, replace the entire `server.exposure` object with `{ mode: lan }`, removing reverseProxy-only listenHost/origins fields. Keep authentication and the port unchanged, then run `pnpm deploy:local`. This selects exact host-private Origins and HTTP-compatible cookies; a VPN does not change browser Origin or HTTPS Cookie requirements. Restricting access to VPN peers still requires operator firewall/routing rules.
 
-通过 WireGuard/私网路由直接访问私有 IPv4 HTTP 时，将整个 exposure 改为仅含 `mode: lan`，删除旧反代字段，保留认证、端口和应用配置后执行一键部署。VPN 不改变浏览器来源或 HTTPS Cookie 条件；仅允许 VPN 客户端仍由防火墙/路由规则限制。
-
-## Private IP workbench / 私有 IP 工作台
-
-Managed Code/Harness use independent IP entries derived from one Windows LAN gateway address and ports; managed URLs are not stored twice. Only hash-verified Caddy runs, with no private DNS. Code uses trusted IP-SAN HTTPS; PalmTTY/Harness use authenticated HTTP. Either app can be enabled alone. Same-IP cookies share one trusted host scope; the proxy strips the PalmTTY cookie upstream. Existing CA trust and durable Workers are preserved. Before retiring old DNS, restore the tunnel resolver; verify actual Wi-Fi and WireGuard device paths. See [Web integrations](web-integrations.md).
-
-受管应用入口从一个 LAN 网关 IP/端口派生，不重复存 URL；仅运行校验后的 Caddy，无私有 DNS。Code 使用可信 IP-SAN HTTPS，PalmTTY/Harness 使用认证 HTTP，两应用可独立启用。同 IP 端口仍共享 Cookie 主机范围，明确用于同一可信主机；代理剔除上游 PalmTTY Cookie。保留原 CA 与持久 Worker。停旧 DNS 前恢复隧道正常解析器，并分别验收实际 Wi-Fi 与 WireGuard 路径。
-
-### Startup failure and direct TLS / 启动失败与直接 TLS
-
-Owned services start once on the native listening event. A required gateway bootstrap failure closes the Agent with nonzero exit status, while durable Terminal Workers survive. Deployment and interactive authorization share a bounded local client: direct HTTPS uses the configured Origin as its TLS identity, connects to the local listener and explicitly trusts the configured certificate chain, allowing a partial chain without disabling certificate or hostname verification. TLS validation errors fail immediately; no global trust changes are made.
-
-自有服务绑定原生 listening 事件并只启动一次；必要网关启动失败会关闭 Agent 并设置失败退出码，独立终端 Worker 保留。部署与交互授权共用有界本机客户端：直接 HTTPS 连接本机监听地址，按配置 Origin 验证 TLS 身份，以配置证书链建立显式本地信任；允许部分链但不关闭证书与主机名校验。证书错误立即失败，不修改全局信任。
-
-**Harness runtime / Harness 运行时：** Windows reuses the installed official Desktop public CLI; POSIX requires an operator-installed official dsh. No duplicate download or bundled npm. Desktop/Web share DSH_HOME history with sequential single-writer handoff. Stop the PalmTTY startup task before upgrading Desktop, then redeploy; see [Web integrations](web-integrations.md).
-
-Windows 复用已安装官方桌面版公开 CLI；POSIX 需自行安装官方 dsh。不下载副本、不捆绑 npm。桌面与网页共用 DSH_HOME 历史，遵守单写锁轮流接续；升级桌面版前停止 PalmTTY 自启任务，升级后重新部署，详见上文集成说明。
+通过 WireGuard/私网路由直接访问私有 IPv4 HTTP 时，将整个 exposure 改为仅含 `mode: lan`，删除旧反代字段，保留认证与端口后执行一键部署。VPN 不改变浏览器来源或 HTTPS Cookie 条件；仅允许 VPN 客户端仍由防火墙/路由规则限制。

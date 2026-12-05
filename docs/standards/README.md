@@ -9,8 +9,7 @@ This layer records the external technical basis used by PalmTTY. It is not a pla
 - [autostart.md](autostart.md) — Microsoft Task Scheduler and systemd user-service behavior used by PalmTTY autostart
 - [github-actions.md](github-actions.md) — GitHub reusable-workflow contexts, inputs and concurrency semantics used by release gates
 - [mobile-web-viewport.md](mobile-web-viewport.md) — VisualViewport, iOS focus zoom and WebKit viewport caveats used by mobile layout
-- [vscode-web.md](vscode-web.md) — official Microsoft VS Code Web and DeepSeek Harness upstream documentation
-- [speech.md](speech.md) — Browser Web Speech API and upstream Qwen3-TTS model/runtime contracts
+- [speech.md](speech.md) — Web Speech API voice enumeration and localService semantics used by browser-local read-aloud
 
 ## Rule
 

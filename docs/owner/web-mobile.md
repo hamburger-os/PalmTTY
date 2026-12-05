@@ -18,7 +18,7 @@
 - 启动命令改为多行输入，并提供常用终端 Agent 快捷项，目前包括 Codex、Claude Code、Antigravity、Gemini CLI、OpenCode、Aider，点击只填写命令，不负责安装工具；
 - Activity 状态和连接数保持显式；运行/终止中的 Activity 显示连接状态，已退出 Activity 显示退出码（如果可用）；
 - 会话动作按生命周期分离：运行中的会话显示“终止”，已退出/失败会话显示“清除”；会话工作台提供经确认的“重启终端”，它会替换 PTY/Session 并重新读取最新 Workspace/宿主环境；不再使用含义模糊的红色 ×；
-- WorkspaceWorkbench 是 Activity-aware 工作台：顶栏可在同一 Workspace 的 live Terminal/App Activity 间直接切换；当前 Activity 旁仍提供 Git/Files Workspace Tool；Artifacts 只在 Terminal Activity 中出现。Git 与 Files 使用 Workspace authority，不从 PTY 当前 `cd` 猜测作用域；
+- WorkspaceWorkbench 是 Activity-aware 工作台：顶栏可在同一 Workspace 的多个 live Terminal Activity 间直接切换；当前 Activity 旁仍提供 Git/Files Workspace Tool；Artifacts 只在 Terminal Activity 中出现。Git 与 Files 使用 Workspace authority，不从 PTY 当前 `cd` 猜测作用域；
 - 登录/退出；
 - 中文 / English 语言切换并在浏览器本地保存偏好。
 
@@ -39,7 +39,7 @@
 
 会话工作台提供：
 
-- “终端 / Git / 文件 / 附件”四个一级视图，附件右侧另有独立打开 Code 的动作，终端始终是核心视图；
+- “终端 / Git / 文件 / 附件”四个一级视图，终端始终是核心视图；
 - 切到 Git/文件/附件时 Terminal 组件保持 mounted，xterm、WebSocket、`lastSeq` 与重连循环不被展示状态重建；隐藏时不传播 resize，切回终端再安全 `fit`；
 - Git 视图是轻量 Source Control 工作台，并在页内提供“更改 / 历史”两个一级子视图。“更改”显式显示完整仓库作用域、分支/上游/ahead-behind、冲突、staged/unstaged/untracked；diff 使用结构化 unified diff 行渲染并支持未跟踪文件预览；支持 rename-aware 的单文件 stage/unstage、显式仓库级 stage-all/unstage-all、带 diff 快照校验的丢弃、commit、分支创建/切换、stash，以及非交互 fetch/pull/push；status 一旦被截断或解析不完整，所有写/remote 控件立即禁用。“历史”始终只读，不需要启用 Git 写权限，按需加载基于首次 HEAD snapshot 的 opaque cursor 分页；支持全仓库 history、文件级 `--follow` history、commit 元数据/changed files 与单文件 commit diff；根提交按 empty-tree 查看，普通/merge 提交统一按 first parent 作为历史审查基线，避免 merge commit 在默认 diff-tree 语义下出现空详情。Files 可直接把当前文件路径带入 History，形成“章节/文件 → 历史 → 提交 → diff”的移动端链路。进入页面、窗口重新聚焦/回到前台和可见页低频轮询都会刷新 status；Git sidebar 仍是 changes/history/tools 的唯一纵向滚动 owner，列表自身不建立第二层纵向滚动区；
 - 文件视图以持久 Workspace 根目录为边界浏览目录和文件，提供 UTF-8 文本只读预览；`.md`/`.markdown` 默认在本地按 GFM 渲染，支持「预览／源码」切换，渲染结果必须经过 HTML 净化；本地相对链接沿用 Workspace Files 接口且不允许越过根目录，外部 HTTP(S)/mailto 链接以无 referrer 的新标签打开，图片仅显示替代文字而不自动发出外部请求；Markdown 表格恢复原生表格布局，列宽至少 9rem、内容正常换行，宽表仅由独立容器横向滚动（含溢出检测、触摸提示和键盘可聚焦）；正文纵向滚动仍归文件预览区域，手机不会将宽表压成单字竖列，窄表不额外展示提示；PNG/JPEG/WebP/GIF 通过独立受保护接口按真实签名、尺寸/像素边界校验并使用稳定有界读取后直接预览，其他二进制文件只显示状态，大文本预览在 512 KiB 截断。预览与“完整文件”语义明确分离：复制完整文本、系统 Share Sheet 文件分享和下载 fallback 使用独立、同 containment 的 8 MiB 有界完整文件接口，因此不会把 512 KiB 截断预览误当成完整内容；手机预览标题优先显示 basename，把父目录作为次级信息，并可一键进入该文件 Git 历史；
@@ -86,17 +86,11 @@
 
 手机体验优化不能绕开终端协议新增隐式高权限 API。Git/文件能力已经通过独立、有界 Workspace API 落地：Files 保持只读，Git 只开放 typed 写操作。继续增加更高级 Git 或文件写能力时仍必须单独审查权限、仓库 hooks/filters、并发写、symlink/路径逃逸与敏感环境变量继承。
 
-## 独立 Web 应用入口
-
-首页 Code/Harness 卡片提供独立打开链接；工作区附件右侧 Code 打开当前主机目录。缺省禁用应用不显示。CLI 保持普通终端启动命令，不新增 Session 类型。
-
 ## 小说朗读（2026-10-20）
 
 文件页的小说朗读仍是 Workspace 只读文本能力：512 KiB 预览被截断时通过受认证的 8 MiB 完整读取获取原文；不增加文件写权限，也不触碰终端 Session Worker。
 
 朗读使用一个阅读位置模型和一个播放状态机。浏览器 Web Speech API 仅列出浏览器报告语言属于中文的音色（zh 与常见中文方言语言标签，包括普通话／粤语等），不因音色名称包含“中文”而误纳入英文语音；按 localService 标示设备本地／在线／来源未知。优先默认选择本地中文音色，既不回退外语，也不静默选择远程；设备没有中文音色时展示安装／启用中文语音的提示。对于在线／来源未知声音，用户必须逐音色在本次阅读中明确授权，才可以试听或朗读；可随时撤销。浏览器语音支持语速、音调、音量、试听、停止／暂停／继续以及章节、段落定位。第三方系统声音的文本处理、质量与后台行为仍属于浏览器／操作系统，PalmTTY 不能保证隐私或锁屏持续性。
-
-可选 Qwen3-TTS 由独立 Python 服务在 PalmTTY 主机上加载用户预先下载的 0.6B / 1.7B CustomVoice 模型，不预装权重。Agent 通过固定的 127.0.0.1 端口及独立随机 token 访问此服务，并经受认证、精确 Origin 的有界接口为浏览器传输 WAV。模型服务不读取 Workspace 路径、不接受浏览器提供任意模型名/目录/URL，不与终端 Worker 共享生命周期。服务每次仅合成至多 260 字符的有界片段，串行推理，使用最多 32 MiB 的内存音频缓存；浏览器仅预缓冲临近片段，不合成整本书。1.7B 支持可选讲述风格；0.6B 限中性风格。模型冷启动、GPU/CPU 性能、iOS Safari 媒体解锁与后台播放需实机验证。
 
 阅读器继续以最多 20,000 段、每页 120 段和最多 256 章节控制资源占用，按中文标点优先划分语音片段。浏览器本地只记录匿名文件键、完整正文的轻量签名和段落/UTF-16 偏移，不存正文。正文发生变化时不盲目继承旧位置；不同声音共享同一阅读位置。语音选项集中在可收起的控制区域，正文保持单一纵向滚动 owner；退出阅读器/切换文件终止当前播放。音频不默认写入磁盘；未提供音频导出或锁屏持续播放保证。
 
@@ -152,10 +146,6 @@ Pi Fullscreen 右侧竖线由 Pi 在终端网格内以 `│`、`┃`、`█` 等
 
 滚动手感仍按所有权区分：普通 Shell scrollback 使用 xterm 的像素滚动与惯性；Pi 等全屏鼠标跟踪 TUI 由 xterm 转换滚轮为有效 SGR 报告后远程驱动 TUI 自己的行级导航，无法无损改造成 Safari 原生 DOM 惯性。仍以 xterm 为唯一触摸手势/滚动 owner，保持浏览／交互输入筛选，不添加第二个 touch adapter、轮询或自动发送箭头。验收应覆盖 iPhone/Android 真机、WebGL2 禁用/恢复失败、后台切回、切工具页、缩放/字号变化、连续长输出与 Pi Fullscreen 线条连贯性；CI 无法证明真机滚动体感已改善。
 
-## 独立应用视图
+## 第三方页面边界
 
-第三方内嵌、全局切换器和 frame 缓存已移除。独立打开动作沿用主题卡片/控件，四个工具标签切换不卸载终端，Code 新页面不改终端几何或连接。
-
-## 开发应用入口
-
-通用定位为“自托管远程开发工作台”。Code 独立动作在附件右侧并打开当前主机工作区目录；Harness 首页卡片独立打开。没有额外常驻应用切换栏或第三方 iframe；无入口和安装失败分别提示。
+PalmTTY 不内嵌第三方页面，也没有常驻应用切换栏或第三方 iframe；四个工具标签切换不卸载终端。

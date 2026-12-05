@@ -10,6 +10,33 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 
 <!-- Add pending changes here. -->
 
+## [0.4.0]
+
+### Removed
+
+- Remove the Web application integration subsystem: the `integrations.vscodeWeb` / `integrations.harness` configuration, the managed/external launch engine, the `/api/v1/integrations*` routes, the local-operator credential handoff, `pnpm app:authorize`, the Caddy private IP gateway with its internal CA and IP-SAN certificates, the `/network-setup/` artifacts, the generated firewall helper, the workspace **Code** action and the home Code/Harness cards.
+- Remove agent-hosted speech: the `speech.qwen` configuration, the authenticated Qwen3-TTS loopback proxy, `PALMTTY_QWEN_TOKEN` and the operator-installed Python sidecar (including its packaging and smoke steps).
+- Delete `scripts/authorize-web-app.mjs`, `scripts/private-network.mjs`, `scripts/cleanup-code-web.ps1`, `examples/web-apps.Caddyfile`, `docs/owner/web-integrations.md`, `docs/community/web-integrations.md` and `docs/standards/vscode-web.md`.
+
+### Changed
+
+- Configuration now rejects the removed keys by name (`integrations`, `speech`, `server.privateGateway`) and states the operator action, instead of reporting them as unknown-key noise.
+- `pnpm deploy:local` ends with a single `/api/v1/health` verification of the Agent; the integration readiness poll, `provisionPrivateNetwork` and `exportPrivateNetworkSetup` steps are gone.
+- Read-aloud is browser-local only. It keeps the Chinese-only voice list, `localService` privacy labels, local-Chinese default, per-voice per-reading consent with revoke for remote/unknown voices, preview, rate/pitch/volume, chapter/page navigation and opaque progress. The engine selector is gone because there is nothing left to select.
+- Invariants are renumbered: the external-web-application invariant is deleted, the speech invariant now states that no server, model process or credential exists, and the process-ownership invariant drops the managed-application clauses while keeping ownership, no-adoption and Worker-survival rules.
+
+### Security
+
+- Removing the private gateway also removes its trust surface: the pinned Caddy binary, the persistent CA and its private keys, the IP-SAN leaf issuance, the upstream PalmTTY-cookie stripping proxy and the administrator firewall helper.
+- The removed speech proxy no longer exists as an unmanaged Agent-to-sidecar trust boundary with a separate bearer token.
+
+### Upgrade notes
+
+- **Breaking:** delete the `integrations:`, `speech:` and `server.privateGateway:` blocks from every configuration file. PalmTTY refuses to start and names the offending key otherwise.
+- A configuration created from the **0.3.0** bundled default template does contain an active `speech:` block, and an older hand-written config may contain `integrations:` or `server.privateGateway:`; both must be edited. Only the **0.4.0** template ships without them, and `palmtty init` never rewrites an existing config.
+- Host cleanup is manual and one-time: remove `%LOCALAPPDATA%\PalmTTY\private-network\` (Caddy binary plus CA private keys), remove the `PalmTTY-PrivateHTTPS` firewall rule, and remove the PalmTTY root certificate trust profile from phones or devices that installed it. Keep `PalmTTY-PrivateHTTP`; it serves PalmTTY itself.
+- There is no compatibility mode, alias or shim for any removed key, route, script or UI entry.
+
 ## [0.3.0]
 
 ### Added

@@ -10,7 +10,6 @@
 - [session.md](session.md) — Host / WSL / PTY 会话模型
 - [reconnect.md](reconnect.md) — 断线重连与终端状态恢复
 - [security.md](security.md) — 安全模型、认证与公网边界
-- [web-integrations.md](web-integrations.md) — 官方 VS Code Web、独立 Harness 与权限边界
 - [web-mobile.md](web-mobile.md) — 手机端 Web/PWA 交互
 - [deployment.md](deployment.md) — Windows、QNAP 与反向代理部署
 - [github-governance.md](github-governance.md) — GitHub Ruleset、合并策略、社区治理与仓库设置

@@ -4,7 +4,7 @@
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ../../scripts/build-windows-host.mjs",
+    "build": "node ../../scripts/prune-dist.mjs && tsc -p tsconfig.json && node ../../scripts/build-windows-host.mjs",
     "dev": "tsx watch src/index.ts --development",
     "preflight": "tsx src/index.ts --preflight",
     "start": "node dist/index.js",

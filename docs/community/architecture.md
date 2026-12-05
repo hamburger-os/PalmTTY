@@ -110,23 +110,17 @@ Windows 本地控制 IPC 使用 Named Pipe；其他当前 CI 平台使用 Unix d
 
 PTY 输出、headless mirror、seq 与 replay 都在 Worker 内按同一有序流水线更新，因此 Agent 不在线期间状态仍连续。浏览器恢复时把已 fit 的 rows/cols 与 lastSeq 一起提交；Worker 先把 canonical PTY/headless mirror 调整到该 geometry，尺寸未变且历史仍可用时才 replay，尺寸变化或历史过旧时使用新 geometry 下的 snapshot。恢复帧之后的 `hello` 表示恢复完成，恢复边界与实时订阅之间不留消息窗口。
 
-### External Web applications / 独立 Web 应用
-
-Explicit managed/external configuration owns lifecycle separately from Workspace/Terminal authority. Code binaries are separately installed; personal opt-in startup preserves upstream licensing/authentication. Harness reuses its official installed runtime and upstream history under cross-process single-writer ownership. Independent-page navigation and explicit authenticated authorization handoff are documented in [Web integrations](web-integrations.md). No same-Origin proxy or Azure tunnel is provided.
-
-本机明确配置应用生命周期，与 Workspace/Terminal 权限分离；官方 Code 自行安装并明确选择个人启动，Harness 复用已安装官方运行时及上游历史，保留跨进程单写锁。独立页面保持独立 Origin，首次授权单独认证交接，不提供同源反代或 Azure 隧道。
-
 ### Mobile recovery and browser read-aloud (October 2026)
 
 Terminal Worker PTY/headless state stays authoritative while a mobile page is suspended. Resuming the page recreates its terminal renderer and obtains a fresh snapshot rather than animating a large backlog; small uninterrupted reconnect gaps may still use bounded replay. This never relaunches the CLI.
 
-Files supports a read-only novel reader using the device's Web Speech API (SpeechSynthesis), with paragraph controls, installed voices, and playback speed. The existing workspace file-content endpoint provides complete text up to 8 MiB; larger files cannot be read aloud through this feature. Audio quality and playback while backgrounded depend on the browser and OS. No novel text is sent to a new cloud speech provider.
+Files supports a read-only novel reader driven entirely by the device's Web Speech API (SpeechSynthesis): one Web controller owns document/chapter/paragraph positions, bounded sentence-group scheduling and playback state, and `BrowserSpeechOutput` filters voices to declared Chinese language tags — excluding non-Chinese entries even when their display names are misleading — while distinguishing on-device, remote and unknown-origin Chinese voices. There is no Agent speech API, no model service and no host token; nothing is synthesized on the server. The existing workspace file-content endpoint provides complete text up to 8 MiB; larger files cannot be read aloud through this feature. Audio quality and playback while backgrounded depend on the browser and OS. Read-aloud never changes Workspace file authority and does not use Terminal Worker IPC.
 
 ### 手机恢复与浏览器朗读（2026 年 10 月）
 
 手机应用进入后台时，终端 Worker 继续独立维护 PTY 与终端镜像。返回前台只重新创建浏览器终端视图，直接获取最新快照，避免大量历史输出逐帧快放；短暂断线仍允许有界 Replay，不会重启 CLI。
 
-文件页新增只读小说朗读视图，通过浏览器 Web Speech API 使用设备可用音色，支持段落导航与语速调节。完整文本沿用现有工作区文件 API，限制 8 MiB；超过上限不会只朗读预览片段。声音品质与后台表现取决于浏览器/系统，不增加云端语音服务和上传权限。
+文件页的只读小说朗读完全由浏览器 Web Speech API 驱动：唯一控制器管理正文／章节／段落偏移、有界语音分块与播放状态，`BrowserSpeechOutput` 只列出声明为中文语言标签的音色（排除名称看似中文的非中文音色），并区分本地、在线与来源未知的中文音色。朗读没有 Agent 语音接口、模型服务或主机 token，服务端不做任何合成。完整文本沿用现有工作区文件 API，限制 8 MiB；超过上限不会只朗读预览片段。声音品质与后台表现取决于浏览器/系统。朗读不能修改 Workspace 文件，也不使用终端 Worker IPC。
 
 **Privacy/resource limits:** Web Speech defaults may be remote. The browser voice picker shows Chinese-language entries only. It prefers localService=true Chinese voices; remote or unknown voices require explicit per-voice consent and are never automatic fallbacks. If no Chinese voice is reported, the reader explains how to enable one. The reader scans up to 20,000 paragraphs, renders 120 at a time, and prepares speech chunks on demand. A very large number of paragraphs is rejected with a clear message instead of freezing a mobile browser.
 
@@ -190,22 +184,3 @@ Files 通过单一 GFM 解析/净化流水线展示常用安全 HTML 排版、�
 **English:** Browser xterm prefers a version-matched WebGL2 addon with custom Box Drawing/Block Elements glyphs so full-screen TUIs such as Pi can draw vertically adjacent scrollbar cells without typical DOM font gaps. The same xterm instance falls back to its DOM renderer on unavailable WebGL2, failed activation or context loss; it does not reconnect the PTY, change canonical Worker state or create a second scroll owner. The xterm 4 CSS px touch scrollbar is distinct from Pi's character-drawn scrollbar. Normal scrollback remains local xterm inertia; fullscreen TUI scrolling goes through validated SGR wheel reports and cannot be promised Safari-native pixel momentum. Real mobile browser testing remains necessary.
 
 **中文：** 浏览器 xterm 优先启用精确版本匹配的 WebGL2 插件和框线/块状字符自绘，改善 Pi 等全屏 TUI 逐行绘制滚动轨道时的字形间隙；WebGL2 不可用、装载失败或 context loss 时同一个 xterm 实例退回 DOM，既不重连 PTY，也不增加滚动状态或改变 Worker 规范历史。xterm 的触屏 4 CSS px 滚动条与 Pi 在字符单元格中绘制的竖线是两个不同对象。普通历史沿用 xterm 惯性；全屏 TUI 仍消费经过校验的 SGR 滚轮信号，不能等价于 Safari 原生逐像素滚动。真机验收仍是必要步骤。
-
-## Novel speech architecture / 小说语音架构 (2026-10)
-
-**English:** Files exposes a read-only novel reader. A single Web controller owns document/chapter/paragraph positions, bounded sentence-group scheduling and playback state. BrowserSpeechOutput filters Web Speech voices to declared Chinese language tags (including Mandarin and Cantonese), excluding non-Chinese entries even when their display names are misleading. It distinguishes on-device, remote and unknown-origin Chinese voices; remote/unknown use requires per-voice confirmation. QwenSpeechOutput talks only to the authenticated Agent speech API; the Agent uses a fixed loopback address and private host-side token to talk to an optional separately installed Python Qwen3-TTS CustomVoice sidecar. Model files are not bundled with PalmTTY. Audio and cached synthesized clips remain bounded. Neither engine changes Workspace file authority or uses Terminal Worker IPC.
-
-**中文：** Files 中的只读小说阅读器由唯一控制器管理正文／章节／段落偏移、语音分块及播放状态。浏览器语音仅列出声明为中文语言标签的系统声音（包括普通话与粤语），排除非中文音色而不根据音色名称猜测；中文音色仍区分本地、在线和来源未知，后两者须逐音色确认。Qwen 通过受认证的 Agent 语音接口和固定本机端口连接独立 Python CustomVoice 服务，不将 PyTorch、模型生命周期或音频塞进终端 Worker。模型权重不随 PalmTTY 安装包发布；音频缓存有上限。两种语音引擎均不能修改 Workspace 文件。
-
-
-### Independent application lifecycle / 独立应用生命周期
-
-Managed applications start from the Agent listening event only when host configuration opts in. External entries never launch locally. App pipe leases own non-breakaway Windows Jobs or POSIX workload groups, separate from durable Terminal Workers. Catalogue reads are side-effect free; independent pages keep their own authentication. Explicit authorization handoff is bounded to derived managed IP roots or configured external roots, not shared credentials or a same-Origin proxy. See [web-integrations.md](web-integrations.md).
-
-受管应用在 Agent 启动时按配置运行，外部模式不触发安装。应用租约与持久终端 Worker 分离；目录只读、应用在独立页面打开，首次授权显式交接到派生的受管 IP 入口，不共享凭据或同源反代。源码一键部署和本机显式授权分别使用 `pnpm deploy:local`、`pnpm app:authorize`。
-
-## Private IP workbench / 私有 IP 工作台
-
-Managed Code/Harness use independent IP entries derived from one Windows LAN gateway address and ports; managed URLs are not stored twice. Only hash-verified Caddy runs, with no private DNS. Code uses trusted IP-SAN HTTPS; PalmTTY/Harness use authenticated HTTP. Either app can be enabled alone. Same-IP cookies share one trusted host scope; the proxy strips the PalmTTY cookie upstream. Existing CA trust and durable Workers are preserved. Before retiring old DNS, restore the tunnel resolver; verify actual Wi-Fi and WireGuard device paths. See [Web integrations](web-integrations.md).
-
-受管应用入口从一个 LAN 网关 IP/端口派生，不重复存 URL；仅运行校验后的 Caddy，无私有 DNS。Code 使用可信 IP-SAN HTTPS，PalmTTY/Harness 使用认证 HTTP，两应用可独立启用。同 IP 端口仍共享 Cookie 主机范围，明确用于同一可信主机；代理剔除上游 PalmTTY Cookie。保留原 CA 与持久 Worker。停旧 DNS 前恢复隧道正常解析器，并分别验收实际 Wi-Fi 与 WireGuard 路径。

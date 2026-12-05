@@ -85,14 +85,6 @@ Agent 的 `--env-file` 只允许从本地文件载入严格 `NAME=value`，不�
 
 systemd unit 使用 `KillMode=process` 是为了保持既有“Agent lifetime != Worker lifetime”不变量；停止/restart Agent 不应因为 service manager 的默认进程组清理而杀掉 detached Worker。该行为不表示 OS reboot 后 Worker 可存活。
 
-## 独立 Web 应用边界
-
-本机 managed/external 配置区分应用所有权。Code 使用用户另装的官方 CLI，个人自启默认关闭且不自动接受许可/关闭令牌；Harness 使用操作者安装的官方运行时，Windows 通过桌面版公开 CLI 启动，不修改 ASAR、不接管私有 GUI 后端、不自动下载副本。Desktop/Web 共用上游数据与凭据，属于同一可信用户权限；同一会话必须遵守跨进程单写锁，不强制解锁或双写。仅回收创建时拥有的应用容器，不能接管未知端口/PID，也不能树形终止 Agent 而误杀持久 Worker。程序副本清理不包含用户数据。
-
-第三方应用仅独立页面打开，不再内嵌。目录与渲染链接无凭据；认证、精确 Origin、限流的显式授权只交接自有实例到配置的独立入口，响应 no-store/no-referrer，不写日志、存储或 PalmTTY Cookie。本机授权严格区分代理请求，只有明确调用的交互命令可以显示私有引导链接。
-
-该授权动作是相对原“所有远端引导凭据一律不返回”的有意调整，目的是在保持独立认证的前提下完成首次会话交接；绝不放行任意目标或共享 PalmTTY Token。上游 Cookie、HTTP/WebSocket 和实际 Wi-Fi/WireGuard 手机路径仍须分别验收。
-
 ## 仍需加强
 
 当前仍是 Alpha 安全模型，后续可以增加 Passkey/WebAuthn、按设备管理和吊销登录、更完整但不记录终端内容的审计事件，以及 Windows Worker runtime 文件 ACL 的专项实机审计。
@@ -123,12 +115,5 @@ Host 的文本预览、完整内容导出和图片读取现在以规范路径打
 源 Markdown 的 HTML 在接触浏览器 DOM 前先通过无属性安全标签白名单，之后全部输出由 DOMPurify 清理。注释隐藏、恶意 HTML 保持文本，不允许脚本、事件属性、远程图片/字体自动加载，也不保留可影响全局 DOM 的作者 ID。标题和脚注在当前预览内部解析。工作区图片只能调用现有认证 + 精确 Origin + 路径约束 + 文件签名/像素验证接口，浏览器按需生成并释放 Object URL。Mermaid 输入有 12,000 字符上限、最多 8 图，禁用外链/点击/配置指令；SVG 二次净化并放入 sandbox 为空的 iframe，srcdoc CSP 默认拒绝全部网络和脚本。Mermaid 是额外的第三方解析面，更新版本需特别审查恶意图示与浏览器隔离；仍不能据此获得写文件、执行命令或扩大 Workspace authority。
 ## 小说语音朗读信任边界（2026-10-20）
 
-浏览器 Web Speech API 可能包含系统云端音色。新阅读器公开全部可枚举声音，但仅默认选择设备本地声音；`localService=false` 和无法判定来源的声音需要用户逐音色在当前阅读会话明确授权，且支持撤销。授权只允许浏览器／系统供应商处理当前朗读片段，PalmTTY 不掌握第三方的保留政策，也不把此授权解释为允许 PalmTTY 上传整个工作区。
+浏览器 Web Speech API 可能包含系统云端音色。阅读器只公开浏览器声明为中文的可枚举声音，并仅默认选择设备本地声音；`localService=false` 和无法判定来源的声音需要用户逐音色在当前阅读会话明确授权，且支持撤销。授权只允许浏览器／系统供应商处理当前朗读片段，PalmTTY 不掌握第三方的保留政策，也不把此授权解释为允许 PalmTTY 上传整个工作区。普通 LAN HTTP 未加密，涉及未发表小说时应使用 HTTPS 或受信任的私有隧道。
 
-可选 Qwen3-TTS 与终端 Session Worker 完全隔离。Agent 对固定本机回环端口使用独立 `PALMTTY_QWEN_TOKEN`，不向浏览器、日志、URL 或 Workspace 环境公开。合成 POST 强制认证、精确 Origin、有限流、文本/声音/风格白名单、固定目标地址、超时及音频大小/文件头校验；服务端不接受浏览器指定文件路径、模型目录、命令、任意 URL 或环境变量。Python 侧只读取用户手工配置的已下载模型目录，关闭模型权重自动下载，音频仅在有界内存内缓存。普通 LAN HTTP 未加密，涉及未发表小说时应使用 HTTPS 或受信任的私有隧道。
-
-这不是模型沙箱：预安装模型及其 Python/PyTorch 依赖在运行用户的权限下执行，必须信任其来源。模型推理服务须单独启动和停止；CPU/GPU 压力不应波及 Agent/Worker 逻辑。真机锁屏与长时资源表现属于尚需人工验收项。
-
-## 私有 Web 网关边界
-
-同 IP 不同端口没有 Cookie 主机隔离。受管 LAN IP 方案明确用于同一用户的可信开发应用，不能据此隔离不可信租户；保留不同 Origin、自身认证和 Host/Origin 检查。网关按规范名称剔除上游 HTTP/WS 请求的 PalmTTY 会话 Cookie，其他应用 Cookie 保留。Code 使用可信 IP-SAN HTTPS；PalmTTY/Harness 可用私网 HTTP。只有 Caddy，无 DNS/53 监听；CA 私钥保留主机，设备已有根信任可复用。防火墙修改仍须明确管理员执行。

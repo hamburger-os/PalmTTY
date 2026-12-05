@@ -303,8 +303,7 @@ h2 {
   opacity: .75;
 }
 
-button.compact,
-.action.compact {
+button.compact {
   min-height: var(--touch-target-compact);
   padding: 7px 10px;
   font-size: var(--text-sm);
@@ -2449,17 +2448,8 @@ button.settings-list-row:hover:not(:disabled),
   .speech-reader-consent button, .speech-reader-advanced select { min-height: var(--touch-target); }
 }
 
-/* Managed apps remain visible even when installation/access is unavailable. */
-.integration-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); flex-wrap: wrap; min-height: var(--touch-target-compact); }
-.integration-detail { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 3px; }
-.integration-detail small { overflow-wrap: anywhere; }
-.integration-actions { display: flex; align-items: center; gap: var(--space-2); }
-.action { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-target-compact); font: inherit; text-decoration: none; }
-/* External app links are actions alongside the four workspace tabs. */
 .workbench-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-self: center; min-width: 0; gap: var(--space-2); }
 .workbench-navigation .workbench-tabs { flex: 1; }
-.web-application-link { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 @media (max-width: 760px) {
   .workbench-navigation { grid-area: tabs; width: 100%; }
-  .workbench-navigation .web-application-link { flex: 0 1 auto; }
 }

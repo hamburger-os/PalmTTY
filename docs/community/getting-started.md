@@ -57,10 +57,6 @@ pnpm start
 - Shell arguments remain explicit argv values. Startup command is a persisted shell-launch command in `workspace.terminal` and now runs via shell argv rather than fixed-delay PTY typing. Supported shells: PowerShell, cmd, bash, zsh, fish, sh, dash, ksh, Nu. Explicit WSL shells use the same model; the default WSL profile chooses `$SHELL` through `/bin/sh`. Unknown shell launch configurations with a startup command are rejected. Startup commands may appear in OS process arguments: never embed passwords or API keys. Workspace environment is persistent local configuration, not a secret vault.
 - In **Terminal → Startup command**, choose **Pi** to fill `pi` (alongside Codex, Claude Code and other CLI presets). Install Pi in the selected Host/WSL environment first (`npm install -g --ignore-scripts @earendil-works/pi-coding-agent`), (npm install requires Node.js 22.19+) and ensure the `pi` command is available on that shell's PATH. A preset only fills the field; it does not install the CLI. The mobile keybar offers Shift+Enter, Alt+Enter and Ctrl+Q, and xterm explicitly enables Kitty keyboard support. Real mobile/browser/IME compatibility must still be validated.
 
-### Official VS Code Web and Harness
-
-Harness may launch on the Agent's loopback. Cross-device DSH still requires separate protected HTTPS, upstream `--public-url` and `--trusted-host`, and independent authentication.
-
 ### Linux host quick start
 
 The Linux Host runtime is implemented and exercised on Ubuntu CI. Use the same example config with POSIX shell syntax:
@@ -170,10 +166,6 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 
 如果配置端口不可用，请修改 `palmtty.local.yaml` 中的 `server.port`，重新执行 `pnpm run preflight`。
 
-### 官方 VS Code Web 与 Harness
-
-Harness 可由 Agent 在回环地址启动；手机跨设备访问仍需独立安全 HTTPS、DSH `--public-url` / `--trusted-host` 与上游登录认证。
-
 ### Linux 宿主快速开始
 
 Linux Host runtime 已实现并进入 Ubuntu CI。使用同一份示例配置，只需改用 POSIX Shell 语法：
@@ -215,45 +207,15 @@ Vite 会打印可访问的 LAN URL。Windows 上如果其他设备仍然超时�
 
 如果由 QNAP/Caddy 终止 TLS，可从 `examples/qnap-reverse-proxy.yaml` 开始：浏览器侧保持 HTTPS/WSS，私网 upstream 可以使用 HTTP；反向代理规则必须明确选择支持 **HTTP + WebSocket** 的模式（不能只转普通 HTTP），并把 WebSocket Upgrade/子协议协商转发到 PalmTTY Agent 端口。如果页面和普通 REST API 正常但终端一直“正在重连”，应首先检查这一 WebSocket 代理模式。上游端口仍应只对代理或可信局域网开放。
 
-### Optional local Qwen3-TTS reader / 可选本地 Qwen3-TTS
+### Read-aloud voices / 朗读音色
 
 **English**
 
-Browser voices work without additional host dependencies. The reader only lists voices whose browser-declared language is Chinese (for example zh-CN, zh-TW, or Cantonese yue-HK), regardless of their display name. A local Chinese voice is preferred; online or unknown-origin Chinese voices require explicit per-voice consent before speech or preview. If none appears, enable/install a Chinese speech voice in the device/browser settings and reopen the reader.
-
-To enable local Qwen speech, prepare Python 3.12 in a **separate virtual environment** on the same host as PalmTTY. Install `qwen-tts` from the project's official distribution. Download one of the official Qwen3-TTS-12Hz `0.6B-CustomVoice` or `1.7B-CustomVoice` models to an operator-controlled local directory first. Example with an already-installed ModelScope CLI:
-
-~~~bash
-modelscope download --model Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --local_dir ./qwen3-tts-model
-~~~
-
-Set an independent random secret of 32–512 characters in `PALMTTY_QWEN_TOKEN` for **both** the Python process and the PalmTTY Agent (use the existing private Agent environment file for autostart); never place the value in the YAML or Workspace environment. Start the optional server from the source checkout:
-
-~~~bash
-python scripts/qwen3-tts-server.py --model-dir ./qwen3-tts-model --model 1.7b --device cuda --port 18765
-~~~
-
-Installed builds also provide `tools/qwen3-tts-server.py` under their installation directory. For CPU-only systems, choose `--device cpu`; verify available RAM and performance independently. Use `--model 0.6b` only with the matching 0.6B CustomVoice directory. Model downloads can be several GB and are never triggered by ordinary PalmTTY startup.
-
-Enable the Agent proxy with:
-
-~~~yaml
-speech:
-  qwen:
-    enabled: true
-    port: 18765
-~~~
-
-Restart the Agent, then select **Qwen3-TTS** in Files → Read aloud. The model sidecar must be managed separately; PalmTTY does not install its Python dependencies, preload models, or run arbitrary model installer commands. Qwen runs on the PalmTTY host, not in Safari or the phone. The Python endpoint binds to 127.0.0.1 and needs the private token. Windows Agent + WSL Python cross-networking is not implied by localhost: run the sidecar on the matching host or explicitly secure a port-forward setup. Mobile Safari may require a second user tap after preparing audio and background playback is not guaranteed.
+Read-aloud is browser-local and needs no host-side service, model download or token. The reader lists only voices whose browser-declared language is Chinese (for example zh-CN, zh-TW, or Cantonese yue-HK), regardless of their display name. A local Chinese voice is preferred; online or unknown-origin Chinese voices require explicit per-voice consent before speech or preview. If none appears, enable/install a Chinese speech voice in the device/browser settings and reopen the reader. Mobile browser and OS speech behavior still varies: a second user tap may be needed after audio is prepared, and background playback is not guaranteed.
 
 **中文**
 
-浏览器原生语音无需额外主机依赖：列表仅显示浏览器声明支持中文的音色（如 zh-CN、zh-TW、粤语 yue-HK），不依音色名称猜测语言；默认优先设备本地中文音色。联网或来源未知的中文音色在试听与播放前都需要当前阅读中明确授权；若列表为空，请在设备／浏览器设置中安装或启用中文语音后重新打开阅读器。
-
-Qwen3-TTS 使用**单独的 Python 3.12 虚拟环境**，从官方来源安装 `qwen-tts`，并手工下载匹配的 `Qwen3-TTS-12Hz-0.6B-CustomVoice` 或 `1.7B-CustomVoice` 模型到宿主机私有目录。参考上述命令。为 Python 服务和 PalmTTY Agent 设置同一个独立随机 `PALMTTY_QWEN_TOKEN`（32–512 字符），建议存放于仓库外的用户私有环境文件，严禁写入 YAML、Workspace environment 或命令行参数。运行 `scripts/qwen3-tts-server.py`，打包安装版为安装目录下的 `tools/qwen3-tts-server.py`；显卡运行用 `--device cuda`，CPU 使用 `--device cpu`，0.6B/1.7B 的 `--model` 必须匹配已下载目录。依上方 YAML 启用 `speech.qwen`，重启 Agent 后在「文件 → 朗读」选择 Qwen3-TTS。
-
-Qwen 模型及 Python 依赖是可选独立安装，不随主安装包分发或自动下载。服务只能监听本机回环地址，需要自行管理其启动和生命周期；Windows 主机和 WSL 不是自动共享同一个回环地址。手机只接收音频，不运行模型；iOS Safari 首次媒体解锁及后台播放可能需要额外手动操作或无法持续。
-
+朗读完全在浏览器本地完成，不需要主机服务、模型下载或 token。列表仅显示浏览器声明支持中文的音色（如 zh-CN、zh-TW、粤语 yue-HK），不依音色名称猜测语言；默认优先设备本地中文音色。联网或来源未知的中文音色在试听与播放前都需要当前阅读中明确授权；若列表为空，请在设备／浏览器设置中安装或启用中文语音后重新打开阅读器。移动浏览器与系统语音行为仍有差异：准备音频后可能还需要一次手动点击，后台播放不保证持续。
 
 ### Node 24 host upgrade / Node 24 主机升级
 
@@ -264,17 +226,10 @@ Qwen 模型及 Python 依赖是可选独立安装，不随主安装包分发或�
 
 ### One-command local deployment / 一键本机部署
 
-`pnpm deploy:local [--config <path>] [--env-file <path>]` installs frozen dependencies, builds, preflights and registers current-user startup before checking configured autoStart apps. Windows can reuse an existing installation with no options. Use explicit managed/external objects from [Web integrations](web-integrations.md), not URL strings. Local ports default to Code 8000 and Harness 3080; a phone cannot reach the host through its own loopback. DNS/TLS/NAS requires separate first-time setup. Explicit interactive `pnpm app:authorize <vscodeWeb|harness>` displays the private local first-sign-in URL; do not record/share it.
+`pnpm deploy:local [--config <path>] [--env-file <path>]` installs frozen dependencies, builds, runs preflight, registers current-user autostart, then verifies the started Agent through `/api/v1/health` and performs one authenticated login with the configured `tokenEnv`, so a wrong token fails the deployment instead of failing later in the browser. Windows can reuse an existing installation with no options. A phone still needs the host's reachable address; the host loopback is not usable from another device.
 
-上述命令完成本机构建、预检、自启和就绪检查，Windows 无参数复用安装路径；应用采用明确对象配置。Code/Harness 默认回环端口为 8000/3080，远程入口可选使用单一内网 IP 网关。本机明确执行交互授权命令可获取私有首次登录地址，勿记录或分享。自启不表示 OS 重启后旧终端存活。
+Upgrading from 0.3.0: delete the `integrations:`, `speech:` and `server.privateGateway:` blocks from the existing configuration. PalmTTY 0.4.0 refuses to start otherwise and names the offending key; `palmtty init` never rewrites an existing config.
 
+上述命令依次完成冻结依赖安装、构建、预检、当前用户自启动注册，并通过 `/api/v1/health` 验证 Agent 已就绪，再用配置的 `tokenEnv` 执行一次真实登录校验，因此错误令牌会让部署直接失败，而不是等到浏览器登录时才失败；Windows 无参数时复用已有安装路径。手机访问仍需使用主机可路由的地址，主机回环地址对其他设备不可用。
 
-## Optional independent applications / 可选独立应用
-
-Code and Harness can keep host-configured autoStart and open as independent links without embedding. Private Wi-Fi/WireGuard setups use the same derived IP entries: PalmTTY/Harness HTTP and trusted Code IP HTTPS. No private DNS; authentication stays enabled. See [Web integrations](web-integrations.md) for the single configuration and one-command deployment.
-
-Code/Harness 保留主机配置自启，通过独立链接打开，不再内嵌。Wi-Fi/WireGuard 使用同一 IP 入口：PalmTTY/Harness HTTP、Code 可信 IP HTTPS，无私有 DNS；认证保留。配置和一键部署见上述文档。
-
-**Harness runtime / Harness 运行时：** Windows reuses the installed official Desktop public CLI; POSIX requires an operator-installed official dsh. No duplicate download or bundled npm. Desktop/Web share DSH_HOME history with sequential single-writer handoff. Stop the PalmTTY startup task before upgrading Desktop, then redeploy; see [Web integrations](web-integrations.md).
-
-Windows 复用已安装官方桌面版公开 CLI；POSIX 需自行安装官方 dsh。不下载副本、不捆绑 npm。桌面与网页共用 DSH_HOME 历史，遵守单写锁轮流接续；升级桌面版前停止 PalmTTY 自启任务，升级后重新部署，详见上文集成说明。
+从 0.3.0 升级：删除既有配置中的 `integrations:`、`speech:` 和 `server.privateGateway:` 三块。0.4.0 在保留这些键时会拒绝启动并指出具体键名；`palmtty init` 不会重写已有配置。

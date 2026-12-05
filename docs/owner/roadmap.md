@@ -1,6 +1,6 @@
 # 当前状态与路线
 
-## 当前阶段：0.3.0 Alpha，独立终端与 Web 应用、Agent 重启持久化及可安装发行链
+## 当前阶段：0.4.0 Alpha，独立终端、Agent 重启持久化与可安装发行链
 
 仓库基础已经包含：
 
@@ -69,20 +69,19 @@ AI 主维护模式的 main Ruleset 已启用：PR 必须经过 Windows/Ubuntu CI
 
 代码签名凭据仍属于发布运营配置，不应硬编码进仓库；当前流水线已经把 installer 生成与后续 signing boundary 分开，后续可在拥有签名身份时接入 Authenticode，而不需要重构 runtime/package 边界。
 
-## 0.3.0 发布准备与迁移边界
+## 0.3.0 发布准备与迁移边界（历史）
 
 - 根 `package.json` 仍是唯一版本源，目标发布版本为 `0.3.0`；私有 workspace package 不保存重复版本号，发行标记只由受保护主分支的 Release Action 创建。
 - `CHANGELOG.md` 已将此次可见变化从 `Unreleased` 收敛进 `0.3.0`，同时明确升级约束。v0.2.0 → v0.3.0 是允许破坏性变化的 alpha 升级，无自动兼容适配。
 - 源码及安装态运行基线统一为 Node 24 LTS。Workspace Store 是 v4-only，既有 v3 数据须停机备份后执行明确的一次性离线转换；不自动加载旧存储。Remote App/WebRTC、旧式应用内嵌和私有 DNS 均已移除。
-- Code/Harness 采用各自独立的认证、生命周期和网络入口；Windows Harness 复用操作者安装的官方 Desktop 公共 CLI，不再复制或下载一套私有安装。可选 Windows 私有 IP 网关绑定具体 IPv4；同 IP 不同端口的 Cookie 主机边界不得当作多租户隔离。
 - 发布前运行 `pnpm check`、`pnpm license:check`、`pnpm release:check -- 0.3.0` 并验证 Windows/Linux 安装态发行包；Release Action 将对锁定提交再次执行所有门禁。
-- 主机端已有来自近期 PR 的 Code/Harness、私有网关和 Worker 持续性验证，但 Codex 扩展、小屏输入、不同宿主环境和长期运行仍保留实机验收缺口，不标记为已全覆盖。
+- 主机端已有来自近期 PR 的 Worker 持续性验证与移动端验证，但小屏输入、不同宿主环境和长期运行仍保留实机验收缺口，不标记为已全覆盖。
 
 ## 2026-10 架构重构：取消桌面远控
 
-已取消 Remote App/WebRTC 和无人值守 Windows RDP 路线，不保留运行时兼容分支。Workspace Store 升级 V4，仅包含核心 Workspace 与 Terminal Profile；旧 V3 不自动加载。微软官方 VS Code `code serve-web` 由操作者安装并自行确认适用许可；PalmTTY 可按显式 managed/external 配置启动本机 Code 或提供独立外部入口，Harness 作为与 Workspace 平行的独立首页入口；两者均不内嵌。Codex CLI 仍是 Terminal 启动命令。
+已取消 Remote App/WebRTC 和无人值守 Windows RDP 路线，不保留运行时兼容分支。Workspace Store 升级 V4，仅包含核心 Workspace 与 Terminal Profile；旧 V3 不自动加载。Codex CLI 仍是 Terminal 启动命令。
 
-实际产品状态：此前用户曾验证官方 VS Code Web 可以在本机启动并显示项目；当前检测与独立入口已恢复，但 Codex 扩展、手机跨设备 HTTPS、第三方服务生命周期与 Ctrl+C 进程树清理仍待实机验收；不实现 Azure Tunnel、通用 VPN 管理、SSO 或通用插件框架；Windows 受限的 Caddy 私有 IP 网关已经实现。
+该阶段引入的第三方 Web 应用启动、独立入口与 Windows 私有 IP 网关已在 2026-12-05 全部移除，见下文。
 
 ## 下一阶段优先级
 
@@ -117,7 +116,6 @@ Git 已完成从只读 status/diff 到受控 Source Control 工作台，并补�
 - 根据真实使用反馈评估更高级 Git 操作（force push、interactive rebase/cherry-pick、reflog、submodule/LFS）；除非有明确需求与独立安全设计，不暴露任意 Git argv；
 - 根据真实使用反馈评估受控文件编辑，前置解决并发修改、编码与原子写入；
 - 根据真实 Codex/Antigravity/Claude Code 等 CLI 的多模态交互反馈，评估厂商专用 adapter 是否有必要；当前先保持“受控本地附件 + 路径插入”的中立边界，不把任何一个 Agent 的图片消息协议写入核心；
-- 本地服务入口；
 - WSL 实机长期验证与发行版边界测试；
 - 增加 macOS CI / 实机验证后再提升其支持等级。
 
@@ -130,7 +128,7 @@ Git 已完成从只读 status/diff 到受控 Source Control 工作台，并补�
 
 ## 2026-10 完成：移动终端恢复与原生小说朗读
 
-已加入移动端最新状态优先终端恢复及 Files 的只读小说朗读。2026-10-20 朗读进一步升级为完整浏览器 Web Speech API（本地、在线及来源未知声音，远程须明确授权）与独立可选 Qwen3-TTS 0.6B/1.7B CustomVoice 本地服务。阅读位置和播放控制统一；模型预先离线准备，不增加文件写入及终端 Worker 权限。超 8 MiB 文本仍不支持，需要未来另行设计有界分页文件接口；真机后台播放和推理性能仍需验证。
+已加入移动端最新状态优先终端恢复及 Files 的只读小说朗读。2026-10-20 朗读进一步升级为完整浏览器 Web Speech API（本地、在线及来源未知声音，远程须明确授权）。阅读位置和播放控制统一；朗读不增加文件写入及终端 Worker 权限。超 8 MiB 文本仍不支持，需要未来另行设计有界分页文件接口；真机后台播放表现仍需验证。
 
 ## 2026-10 增量可靠性改进
 
@@ -139,9 +137,13 @@ Git 已完成从只读 status/diff 到受控 Source Control 工作台，并补�
 
 ## Node 24 LTS 运行时升级（2026-10）
 
-PalmTTY 源码与发行版本统一迁移至 Node 24 LTS：CI 使用 `.node-version`，Windows/Linux 原生构建、类型定义与发行包一致。此阶段不开发 Harness 自动安装管理，也不改变 VS Code Web/Harness 外部入口架构。
+PalmTTY 源码与发行版本统一迁移至 Node 24 LTS：CI 使用 `.node-version`，Windows/Linux 原生构建、类型定义与发行包一致。
 
 
-## 2026-10 独立应用受管启动与链接
+## 2026-12-05 移除 Web 应用集成与主机语音服务（0.4.0）
 
-已实现单一 managed/external 配置、显式自启、独立应用容器、复用官方 Harness 桌面安装及共享历史（单写锁轮流接续）、独立页面链接、显式授权、一键部署与共享卡片/动作几何。内嵌及其状态已移除；工作区 Code 打开当前主机目录，Harness 从首页独立打开。统一 IP 方案允许 PalmTTY/Harness HTTP、Code 可信 IP HTTPS；实际手机键盘、扩展和长时上游体验仍需操作者验收。
+0.4.0 删除了整个 Web 应用集成子系统与 Agent 侧语音服务，不保留兼容层，也没有替代实现：`integrations.vscodeWeb` / `integrations.harness`、`server.privateGateway`、受管/外部启动引擎、Caddy 私有 IP 网关、内部 CA 与 IP-SAN 证书、`/network-setup/`、生成的防火墙 helper、`/api/v1/integrations*` 路由、本机操作者凭据交接、`pnpm app:authorize`、工作台 `?folder` 动作与首页 Code/Harness 卡片，以及 Qwen3-TTS 回环代理、`speech.qwen` 配置和 `PALMTTY_QWEN_TOKEN`。配置遇到 `integrations`、`speech` 或 `server.privateGateway` 会直接报错，指明该键在 0.4.0 被移除并要求操作者删除对应块。
+
+移除原因：所谓集成框架实际上只是两个硬编码特例；私有网关只为让第三方 Web 应用拿到安全上下文；语音代理则是一条不受 PalmTTY 管理的信任边界，第三方模型服务的运行、权限与生命周期都留在产品之外。
+
+现在的边界是一个 Agent + 独立持久 Session Worker + Web UI（工作区、终端、Git、文件、附件、浏览器本地朗读），没有第三方进程、CA 或反向代理；`lan`、`https`、`reverseProxy` 三种 exposure 语义不变。`pnpm deploy:local` 也不再轮询 integrations，而是构建、预检、安装当前用户自启动后验证 Agent 的 `/api/v1/health`。操作者主机上遗留的私有网络目录、`PalmTTY-PrivateHTTPS` 防火墙规则与设备根证书信任需要手工清理一次，步骤见 [deployment.md](deployment.md)。

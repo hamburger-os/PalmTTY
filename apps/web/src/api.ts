@@ -1,6 +1,4 @@
 import { MAX_SESSION_ARTIFACT_BYTES } from "@palmtty/protocol";
-import type { WebAppCatalog, WebAppId } from "@palmtty/protocol";
-export type { WebAppCatalog, WebAppId } from "@palmtty/protocol";
 import type {
   BrowseDirectoryRequest,
   CreateWorkspaceInput,
@@ -61,25 +59,6 @@ async function responseJson<T>(response: Response): Promise<T> {
 async function responseBlob(response: Response): Promise<Blob> {
   if (!response.ok) return responseError(response);
   return response.blob();
-}
-
-export async function integrationLinks() {
-  return responseJson<WebAppCatalog>(await fetch("/api/v1/integrations", {
-    credentials: "same-origin", cache: "no-store"
-  }));
-}
-export async function ensureWebApp(id: WebAppId) {
-  return responseJson<{ accepted: boolean }>(await fetch(
-    `/api/v1/integrations/${encodeURIComponent(id)}/ensure`,
-    { method: "POST", credentials: "same-origin" }
-  ));
-}
-
-export async function authorizeWebApp(id: WebAppId) {
-  return responseJson<{ url: string }>(await fetch(
-    `/api/v1/integrations/${encodeURIComponent(id)}/authorize`,
-    { method: "POST", credentials: "same-origin", cache: "no-store" }
-  ));
 }
 
 export async function authStatus() {
@@ -459,36 +438,4 @@ export async function deleteSession(id: string) {
       credentials: "same-origin"
     }
   ));
-}
-
-
-export type QwenSpeechStatus = {
-  enabled: boolean;
-  ready: boolean;
-  model: "0.6b" | "1.7b" | null;
-  speakers: string[];
-  styles: ("neutral" | "story")[];
-};
-
-export async function qwenSpeechStatus(): Promise<QwenSpeechStatus> {
-  return responseJson<QwenSpeechStatus>(await fetch("/api/v1/speech/qwen/status", {
-    credentials: "same-origin",
-    cache: "no-store"
-  }));
-}
-
-export async function synthesizeQwenSpeech(
-  text: string,
-  speaker: string,
-  style: "neutral" | "story",
-  signal: AbortSignal
-): Promise<Blob> {
-  return responseBlob(await fetch("/api/v1/speech/qwen/synthesize", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, speaker, style }),
-    signal,
-    cache: "no-store"
-  }));
 }

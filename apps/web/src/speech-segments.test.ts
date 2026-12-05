@@ -23,8 +23,8 @@ describe("bounded novel segmentation", () => {
     }
     expect(chunks.join("")).toBe(source);
   });
-  it("provides exact original offsets and supports an independent Qwen chunk cap", () => {
-    expect(nextSpeechChunk(" 你好。世界", 0, 260)).toEqual({
+  it("provides exact original offsets and rejects out-of-range segment caps", () => {
+    expect(nextSpeechChunk(" 你好。世界", 0)).toEqual({
       text: "你好。世界", startOffset: 1, nextOffset: 6
     });
     expect(nextSpeechChunk("测试", 0, 500)).toBeNull();
