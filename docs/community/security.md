@@ -111,8 +111,6 @@ PalmTTY 自启动始终属于当前用户：Windows Task Scheduler 使用交互�
 
 优先使用私有 HTTPS 入口，例如 Tailscale Serve；或使用 Caddy/QNAP 等可信 HTTPS 反向代理。PalmTTY 上游端口保持私有。
 
-### Third-party Web service boundary / 第三方 Web 服务边界
-
 ### Single terminal controller (October 2026)
 
 Each terminal WebSocket still requires authentication and exact Origin. Within an authorized Session, a single ephemeral Agent-managed client controls PTY input and geometry. Others may only watch until the active controller leaves and they explicitly request takeover. This is concurrency control, not an additional account/authorization boundary.
@@ -141,20 +139,9 @@ PalmTTY does not downgrade browser terminal protocol v4. To protect already-runn
 ### Markdown 预览安全模型
 
 作者 HTML 必须先经过无属性排版白名单，解析器输出再统一净化；标题/脚注不能污染宿主 DOM 全局 ID。相对图片仍使用具备认证、Origin、路径和尺寸约束的工作区接口，禁止远程图片或字体自动加载。Mermaid 严格输入限制、屏蔽点击和外链，净化 SVG 并置于无脚本/无网络 CSP 的 sandbox iframe 内，绝不扩大文件/终端权限。
-## Novel speech / 小说朗读 (2026-10)
 
-**English:** A browser voice with localService=false or missing is treated as potentially remote. An explicit consent for that voice is required in the current reading view; there is no automatic remote fallback. The browser/OS provider may receive spoken fragments; PalmTTY cannot control the provider's retention. Qwen is disabled by default. Once enabled, the Agent requires session authentication + exact Origin for POST synthesis, fixed-bounded speaker/style/text, request limits and a separate PALMTTY_QWEN_TOKEN for a loopback-only Python service. Raw manuscript contents and model credentials are not logged. The operator must trust/download model weights explicitly; do not run the model service on a public interface. On private LAN HTTP, novel audio/text transmission is not encrypted; prefer HTTPS.
+## Novel read-aloud / 小说朗读 (2026-10)
 
-**中文：** 浏览器报告为在线或来源未知的音色，一律视为可能发送原文，需要本次阅读逐音色明确授权，不提供静默远端回退。第三方系统语音的数据保留政策不受 PalmTTY 控制。Qwen 默认关闭；启用后 Agent 合成 POST 要求登录认证、精确 Origin、固定的文本／音色／风格上限、限流与独立的本机服务 token。正文和 token 不进入默认日志。部署者必须手工选择并信任已下载的模型权重，不应把 Python 服务绑定公网地址。局域网 HTTP 传输未加密，未发表小说建议使用 HTTPS。
+**English:** Read-aloud runs only in the browser through the Web Speech API; there is no server synthesis and no host-side speech service or token. A voice with localService=false or missing is treated as potentially remote. An explicit consent for that voice is required in the current reading view; there is no automatic remote fallback, and the consent covers only that voice in that reading, so a later reading asks again. The browser/OS provider may receive spoken fragments; PalmTTY cannot control the provider's retention. Raw manuscript contents are not logged. On private LAN HTTP, text handed to a remote speech provider is not encrypted in transit; prefer HTTPS.
 
-### Managed application handoff / 受管应用授权交接
-
-Host configuration explicitly chooses managed/external ownership. Code requires a separately installed official CLI and personal opt-in; no silent license acceptance or token bypass. Private leases reclaim only owned application trees, preserving independent Terminal Workers. Independent-page navigation never grants same-Origin PalmTTY access. Catalogue/rendered link URLs contain no bootstrap token; only authenticated exact-Origin explicit authorization can hand the owned instance to its derived managed IP entry. Direct local operator traffic is distinguished from forwarded browser traffic; `pnpm app:authorize` may display a private URL only in an explicitly invoked interactive terminal. Ordinary logs/storage/argv remain secret-free. No claim of universal Microsoft TTY requirements or blanket permission for service hosting is made.
-
-本机配置明确应用管理方式，官方 Code 个人启动显式选择，不静默接受许可或关闭令牌。私有进程租约仅回收自有应用，保留独立终端 Worker。独立页面保持独立 Origin，目录/href 不带秘密；首次授权需认证和精确 Origin，只交接到派生的受管 IP 入口。本机操作者请求与代理请求分开；仅显式交互授权命令可显示私有 URL，普通日志、存储与 argv 不保存凭据。
-
-## Private IP workbench / 私有 IP 工作台
-
-Managed Code/Harness use independent IP entries derived from one Windows LAN gateway address and ports; managed URLs are not stored twice. Only hash-verified Caddy runs, with no private DNS. Code uses trusted IP-SAN HTTPS; PalmTTY/Harness use authenticated HTTP. Either app can be enabled alone. Same-IP cookies share one trusted host scope; the proxy strips the PalmTTY cookie upstream. Existing CA trust and durable Workers are preserved. Before retiring old DNS, restore the tunnel resolver; verify actual Wi-Fi and WireGuard device paths. See [Web integrations](web-integrations.md).
-
-受管应用入口从一个 LAN 网关 IP/端口派生，不重复存 URL；仅运行校验后的 Caddy，无私有 DNS。Code 使用可信 IP-SAN HTTPS，PalmTTY/Harness 使用认证 HTTP，两应用可独立启用。同 IP 端口仍共享 Cookie 主机范围，明确用于同一可信主机；代理剔除上游 PalmTTY Cookie。保留原 CA 与持久 Worker。停旧 DNS 前恢复隧道正常解析器，并分别验收实际 Wi-Fi 与 WireGuard 路径。
+**中文：** 朗读只在浏览器内通过 Web Speech API 进行，服务端不做合成，也没有主机语音服务或 token。浏览器报告为在线或来源未知的音色，一律视为可能发送原文，需要本次阅读逐音色明确授权，不提供静默远端回退；授权只覆盖当前音色与当前阅读，下次朗读会重新询问。第三方系统语音的数据保留政策不受 PalmTTY 控制。正文不进入默认日志。局域网 HTTP 传输未加密，未发表小说建议使用 HTTPS。

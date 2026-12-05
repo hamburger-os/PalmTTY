@@ -104,44 +104,6 @@ describe("HTTP security boundary", () => {
     await app.close();
   });
 
-  it("exposes visible managed app states without leaking local tokens", async () => {
-    process.env.PALMTTY_TEST_TOKEN = TOKEN;
-    const app = await buildTestApp(parseConfig({
-      auth: { tokenEnv: "PALMTTY_TEST_TOKEN" },
-      integrations: { vscodeWeb: { mode: "external", url: "http://127.0.0.1:8000/" } }
-    }));
-    const unauthorized = await app.inject({ method: "GET", url: "/api/v1/integrations" });
-    expect(unauthorized.statusCode).toBe(401);
-    const cookie = await loginCookie(app);
-    const response = await app.inject({ method: "GET", url: "/api/v1/integrations", headers: { cookie } });
-    expect(response.statusCode).toBe(200);
-    expect(response.headers["cache-control"]).toBe("private, no-store");
-    expect(response.json().apps.vscodeWeb.accessUrl).toBe("http://127.0.0.1:8000/");
-    expect(response.json().apps.harness.id).toBe("harness");
-    expect(response.json().apps.harness.accessUrl).toBeUndefined();
-    const forbidden = await app.inject({ method: "POST", url: "/api/v1/integrations/harness/ensure", headers: { cookie, origin: "https://evil.invalid" } });
-    expect(forbidden.statusCode).toBe(403);
-    const invalid = await app.inject({ method: "POST", url: "/api/v1/integrations/unknown/ensure", headers: { cookie, origin: ORIGIN } });
-    expect(invalid.statusCode).toBe(404);
-    // No compatibility path for the discarded alternative IDE identity.
-    const obsolete = await app.inject({
-      method: "POST", url: "/api/v1/integrations/codeServer/ensure",
-      headers: { cookie, origin: ORIGIN }
-    });
-    expect(obsolete.statusCode).toBe(404);
-    const authorizeForbidden = await app.inject({ method: "POST", url: "/api/v1/integrations/harness/authorize", headers: { cookie, origin: "https://evil.invalid" } });
-    expect(authorizeForbidden.statusCode).toBe(403);
-    const authorizeUnavailable = await app.inject({ method: "POST", url: "/api/v1/integrations/vscodeWeb/authorize", headers: { cookie, origin: ORIGIN } });
-    expect(authorizeUnavailable.statusCode).toBe(409);
-    expect(authorizeUnavailable.headers["cache-control"]).toBe("private, no-store");
-    const official = await app.inject({
-      method: "POST", url: "/api/v1/integrations/vscodeWeb/ensure",
-      headers: { cookie, origin: ORIGIN }
-    });
-    expect(official.statusCode).toBe(202);
-    await app.close();
-  });
-
   it("creates an HttpOnly SameSite login session for a trusted origin", async () => {
     process.env.PALMTTY_TEST_TOKEN = TOKEN;
     const app = await buildTestApp();
@@ -424,17 +386,4 @@ describe("HTTP security boundary", () => {
     expect(deleted.statusCode).toBe(204);
     await app.close();
   });
-});
-
-it("enforces the declared integration authorization budget before returning bootstrap material", async () => {
-  process.env.PALMTTY_TEST_TOKEN = TOKEN;
-  const app = await buildTestApp();
-  try {
-    const cookie = await loginCookie(app);
-    for (let i = 0; i < 7; i++) {
-      const response = await app.inject({ method: "POST", url: "/api/v1/integrations/harness/authorize", headers: { cookie, origin: ORIGIN } });
-      expect(response.statusCode).toBe(i < 6 ? 409 : 429);
-      expect(response.headers["cache-control"]).toBe("private, no-store");
-    }
-  } finally { await app.close(); }
 });

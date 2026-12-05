@@ -53,10 +53,6 @@ const ExposureSchema = z.discriminatedUnion("mode", [
 
 const ServerConfigSchema = z.object({
   port: z.number().int().min(1).max(65535).default(7688),
-  privateGateway: z.object({
-    listenHost: z.string().refine((value) => isPrivateIpv4(value) && !value.startsWith("127."), "Use a concrete private IPv4 address"),
-    httpsPort: z.number().int().min(1).max(65535).default(443)
-  }).strict().optional(),
   exposure: ExposureSchema.default({ mode: "local" })
 }).strict();
 
@@ -73,34 +69,6 @@ const SessionConfigSchema = z.object({
   scrollbackLines: z.number().int().min(100).max(20000).default(10000),
   replayBytes: z.number().int().min(65536).max(64 * 1024 * 1024).default(2 * 1024 * 1024),
   maxSocketBufferedBytes: z.number().int().min(65536).max(64 * 1024 * 1024).default(2 * 1024 * 1024)
-}).strict();
-
-const SpeechConfigSchema = z.object({
-  qwen: z.object({
-    enabled: z.boolean().default(false),
-    port: z.number().int().min(1024).max(65535).default(18765)
-  }).strict().default({ enabled: false, port: 18765 })
-}).strict();
-
-const IntegrationUrlSchema = z.string().url().superRefine((value, ctx) => {
-  const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if ((url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
-      url.username || url.password || url.search || url.hash) {
-    ctx.addIssue({ code: "custom", message: "External integration URL must be HTTPS or loopback HTTP, without credentials, query or fragment" });
-  }
-});
-const integrationSchema = (port: number) => z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("external"), url: IntegrationUrlSchema }).strict(),
-  z.object({
-    mode: z.literal("managed"),
-    port: z.number().int().min(1024).max(65535).default(port),
-    autoStart: z.boolean().default(false)
-  }).strict()
-]);
-const IntegrationsConfigSchema = z.object({
-  vscodeWeb: integrationSchema(8000).optional(),
-  harness: integrationSchema(3080).optional()
 }).strict();
 
 export const PalmTTYConfigSchema = z.object({
@@ -121,67 +89,45 @@ export const PalmTTYConfigSchema = z.object({
     replayBytes: 2 * 1024 * 1024,
     maxSocketBufferedBytes: 2 * 1024 * 1024
   }),
-  speech: SpeechConfigSchema.default({ qwen: { enabled: false, port: 18765 } }),
-  integrations: IntegrationsConfigSchema.default({})
-}).strict().superRefine((config, ctx) => {
-  const gateway = config.server.privateGateway;
-  const managed = Object.values(config.integrations).filter((entry) => entry?.mode === "managed");
-  if (gateway) {
-    if (config.server.exposure.mode !== "lan" || !managed.length) {
-      ctx.addIssue({code:"custom",path:["server","privateGateway"],message:"IP gateway requires LAN exposure and at least one managed application"});
-    }
-    if (config.integrations.vscodeWeb?.mode === "managed" &&
-        [config.server.port, ...managed.map((entry) => entry.port)].includes(gateway.httpsPort)) {
-      ctx.addIssue({code:"custom",path:["server","privateGateway","httpsPort"],message:"Code HTTPS entry must not collide with Agent or managed listener ports"});
-    }
-  }
-  const entries = Object.entries(config.integrations);
-  const exposure = config.server.exposure;
-  const origins = exposure.mode === "https" || exposure.mode === "reverseProxy"
-    ? exposure.origins.map((value) => new URL(value).origin)
-    : [`http://127.0.0.1:${config.server.port}`, `http://localhost:${config.server.port}`];
-  const ports = new Set<number>([config.server.port]);
-  const appOrigins = new Set<string>();
-  const httpsHosts = new Set(origins.filter((origin) => origin.startsWith("https:")).map((origin) => new URL(origin).hostname));
-  for (const [id, entry] of entries) {
-    if (!entry) continue;
-    if (entry.mode === "managed") {
-      if (ports.has(entry.port)) ctx.addIssue({ code: "custom", path: ["integrations", id, "port"], message: "Managed listeners must use distinct ports" });
-      ports.add(entry.port);
-    }
-    const uri = new URL(entry.mode === "external" ? entry.url : managedAccessUrl(id,entry.port,gateway));
-    if (entry.mode === "external" && uri.protocol === "https:") {
-      if (httpsHosts.has(uri.hostname)) {
-        ctx.addIssue({ code: "custom", path: ["integrations", id, "url"], message: "External HTTPS application hosts must differ; cookies are not isolated by port" });
-      }
-      httpsHosts.add(uri.hostname);
-    }
-    if (uri.pathname !== "/" || origins.includes(uri.origin) || appOrigins.has(uri.origin)) {
-      ctx.addIssue({ code: "custom", path: ["integrations", id], message: "Each application needs a distinct root Origin, separate from PalmTTY" });
-    }
-    appOrigins.add(uri.origin);
-  }
-});
+}).strict();
 
 export type PalmTTYConfig = z.infer<typeof PalmTTYConfigSchema>;
-/** Canonical access target: managed entries never duplicate the gateway IP or URL. */
-export function integrationAccessUrl(config: PalmTTYConfig, id: keyof PalmTTYConfig["integrations"]): string | undefined {
-  const entry = config.integrations[id];
-  if (!entry) return undefined;
-  if (entry.mode === "external") return entry.url;
-  return managedAccessUrl(id,entry.port,config.server.privateGateway);
-}
-
-function managedAccessUrl(id: string, port: number, gateway?: {listenHost:string;httpsPort:number}): string {
-  if (!gateway) return `http://127.0.0.1:${port}/`;
-  return new URL(id === "vscodeWeb"
-    ? `https://${gateway.listenHost}:${gateway.httpsPort}/`
-    : `http://${gateway.listenHost}:${port}/`).href;
-}
-
 export type NetworkInterfaces = ReturnType<typeof os.networkInterfaces>;
 
+/** A key PalmTTY 0.4.0 removed. Named so callers can report the file, not just the key. */
+export class RemovedConfigKeyError extends Error {
+  constructor(readonly key: string, reason: string) {
+    super(`"${key}" was removed in PalmTTY 0.4.0: ${reason}. Delete the "${key}" block from the configuration file.`);
+    this.name = "RemovedConfigKeyError";
+  }
+}
+
+/**
+ * A bare strict schema would report these as unknown-key noise, which hides the
+ * real cause from an operator upgrading in place.
+ */
+const REMOVED_KEYS: Record<string, string> = {
+  integrations:
+    "the Web application integration subsystem (VS Code Web / DeepSeek Harness) is gone; " +
+    "PalmTTY no longer discovers, launches, proxies or authorizes third-party Web applications",
+  speech:
+    "the agent-hosted Qwen3-TTS service is gone; read-aloud now uses browser-local voices only and needs no configuration"
+};
+
 export function parseConfig(input: unknown): PalmTTYConfig {
+  if (input !== null && typeof input === "object") {
+    const source = input as Record<string, unknown>;
+    for (const [key, reason] of Object.entries(REMOVED_KEYS)) {
+      if (key in source) throw new RemovedConfigKeyError(key, reason);
+    }
+    const server = source["server"];
+    if (server !== null && typeof server === "object" && "privateGateway" in (server as Record<string, unknown>)) {
+      throw new RemovedConfigKeyError(
+        "server.privateGateway",
+        "the Caddy private gateway and its internal CA only existed to serve managed web applications"
+      );
+    }
+  }
   return PalmTTYConfigSchema.parse(input);
 }
 
@@ -208,7 +154,14 @@ function resolveConfigPaths(config: PalmTTYConfig, configPath: string): PalmTTYC
 export async function loadConfig(filePath: string): Promise<PalmTTYConfig> {
   const resolvedPath = path.resolve(filePath);
   const source = await readFile(resolvedPath, "utf8");
-  return resolveConfigPaths(parseConfig(parseYaml(source)), resolvedPath);
+  try {
+    return resolveConfigPaths(parseConfig(parseYaml(source)), resolvedPath);
+  } catch (error) {
+    if (error instanceof RemovedConfigKeyError) {
+      throw new Error(`${error.message}\n  configuration: ${resolvedPath}`);
+    }
+    throw error;
+  }
 }
 
 export function defaultConfigPath(): string {
@@ -338,7 +291,3 @@ export function lanAgentUrls(
   return privateIpv4Addresses(networkInterfaces)
     .map((address) => `http://${address}:${config.server.port}`);
 }
-
-export { findOfficialVSCodeCli, officialVSCodeCliCandidates } from "./vscode-cli.js";
-
-export { findOfficialHarnessCli } from "./harness-cli.js";

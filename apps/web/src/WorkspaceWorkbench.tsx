@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { WorkspacePublic, WebAppStatus } from "@palmtty/protocol";
-import { WebApplicationLink } from "./WebApplicationLink.js";
+import type { WorkspacePublic } from "@palmtty/protocol";
 import { ArtifactsPane } from "./ArtifactsPane.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { FilesPane } from "./FilesPane.js";
@@ -18,14 +17,13 @@ type WorkbenchPane = "terminal" | "git" | "files" | "artifacts";
 export type WorkbenchActivityOption = { value: string; label: string };
 
 export function WorkspaceWorkbench({
-  workspace, activity, activityOptions, onSwitchActivity, onBack, codeStatus
+  workspace, activity, activityOptions, onSwitchActivity, onBack
 }: {
   workspace?: WorkspacePublic;
   activity: WorkbenchActivity;
   activityOptions: WorkbenchActivityOption[];
   onSwitchActivity(value: string): void;
   onBack(): void;
-  codeStatus?: WebAppStatus | undefined;
 }) {
   const { t } = useI18n();
   const [pane, setPane] = useState<WorkbenchPane>("terminal");
@@ -148,7 +146,6 @@ export function WorkspaceWorkbench({
               }}>{t(`workbench.${item}`)}</button>
           ))}
         </nav>
-        {workspace && codeStatus && codeStatus.phase !== "disabled" && <WebApplicationLink id="vscodeWeb" status={codeStatus} workspace={workspace} label={t("workbench.code")}/>}
         </div>
         <div className="workbench-actions">
           <button type="button" className="ghost compact mobile-workbench-tools"

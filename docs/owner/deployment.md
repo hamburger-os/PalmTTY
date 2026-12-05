@@ -204,43 +204,32 @@ QNAP 规则的目标协议必须选择其“HTTP + WebSocket”一类组合，�
 - `@types/node`、frozen lockfile、Windows/Ubuntu CI、Release、Security Audit 与发行包内置 Node 保持 Node 24 一致。安装版不需要系统 Node。
 - 源码部署切换 Node 后重新安装 `node-pty` 原生依赖；若源码自启动记录的 Node 可执行文件路径变化，重新安装自启动。打包 smoke 会实际执行内置 `node --version` 并核对发行 manifest。
 - 升级前结束旧 Node 22 下的 Terminal Worker，避免新 Agent 和旧 ABI Worker 混合运行。不增加 Node 22 兼容逻辑。ConPTY 实机、自启动视觉效果仍需真实主机验证。
-- Harness 的自动发现/安装/启动不是这次 Node 迁移的交付内容，属于后续独立集成阶段。
 
 
-## 受管 Web 应用与一键部署
+## 一键部署与验收
 
-应用采用明确 `managed` / `external` 配置，参见 [web-integrations.md](web-integrations.md)。Code 默认回环 8000、Harness 默认回环 3080，autoStart 默认关闭，操作者明确启用后随 Agent 启动。Code 需自行安装官方 CLI 并确认条款，Harness 复用官方桌面版公开 CLI（Windows）或操作者安装的官方 CLI（POSIX）；没有静默接受许可、提权或共享认证。
+`pnpm deploy:local [--config <path>] [--env-file <path>]` 依次完成冻结依赖安装、构建、Agent preflight、当前用户自启动安装，最后用有界的 `/api/v1/health` 轮询确认 Agent 已按当前配置应答并打印版本，再用配置的 `auth.tokenEnv` 执行一次真实登录校验；它不再轮询 integrations。TLS 或证书身份错误立即失败，不会耗尽部署超时。Windows 无参数复用已有 installation 的配置/环境文件路径。部署与服务管理对象只有一个：Agent；Session Worker 仍由它按需 detached 启动。
 
-`pnpm deploy:local [--config <path>] [--env-file <path>]` 完成冻结依赖、构建、预检、自启安装和应用就绪检查；Windows 无参数复用已有 installation 的配置/环境文件路径。`pnpm app:authorize <vscodeWeb|harness>` 在操作者明确执行的交互终端显示本机私有首次登录地址，不进入默认日志或 argv，完成后使用干净根 URL。此命令从直接本机接口认证，不接受代理转发请求作为本机操作者。
+### 升级到 0.4.0 的配置改动
 
-Windows 构建预编译同一个 GUI helper 的受管子进程模式，应用在恢复执行前加入不允许 breakaway 的独立 Job。Agent 强停时租约关闭回收应用树；Session Worker 继续使用原有独立持久边界。Linux 对应租约监督器和进程组，不能把 KillMode=process 当作应用清理实现。
+从 0.3.0 升级必须删除既有配置中的 `integrations:`、`speech:` 与 `server.privateGateway:` 三块。0.3.0 的默认模板本身含活动的 `speech:` 段，`palmtty init` 只在配置不存在时复制模板、不会重写已有配置，因此升级后的配置通常仍带这些键。0.4.0 遇到它们会拒绝启动并指出具体键名与配置文件路径；没有兼容别名或空实现。
 
-无需公网域名，可使用下述 IP 网关。应用后端保持回环，远端设备不能用主机 127.0.0.1；使用配置的独立入口。禁止同源反代或记录引导查询串。
+升级时若预检唯一失败项是已有监听占用，且已注册当前用户 PalmTTY 服务，一键入口仅通过 Task Scheduler/systemd 停止该注册实例，再预检和更新；其他预检错误不碰现有服务，失败时尝试恢复原服务，不杀端口拥有者或猜测 PID。
 
+部署验收就是这次 health 加登录校验：`pnpm deploy:local` 成功即表示 Agent 已按当前配置监听、当前用户自启动已注册、`/api/v1/health` 可应答，且配置的令牌能通过认证。之后再确认浏览器能通过配置入口登录、能重建终端会话，并单独报告 Agent 重启后既有 Worker 仍存活；主机检查不能替代真机与手机尺寸验收。
 
-升级时若预检唯一失败项是已有监听占用，且已注册当前用户 PalmTTY 服务，一键入口仅通过 Task Scheduler/systemd 停止该注册实例，再预检和更新；失败时尝试恢复原服务，不杀端口拥有者或猜测 PID。源模式原生应用 helper 使用内容寻址文件名，避免构建覆盖正在运行的 Windows 可执行文件。
+### 移除后的清理
 
-清理脚本识别并保留活跃 PalmTTY 受管 Code 父链，只清理旧直接启动残留。服务重启后独立打开动作可重新交接上游授权；渲染链接始终无引导凭据。
+0.4.0 不再启动私有网关，但操作者主机上会留下不受 PalmTTY 管理的东西，需要手工做一次：
+
+1. 删除私有网络目录 `%LOCALAPPDATA%\PalmTTY\private-network\`（其中含 Caddy 二进制与 CA 私钥）；
+2. 用管理员 PowerShell 删除 `PalmTTY-PrivateHTTPS` 防火墙规则（`Remove-NetFirewallRule -DisplayName 'PalmTTY-PrivateHTTPS'`）；
+3. 保留 `PalmTTY-PrivateHTTP`，它服务于 PalmTTY 自己的端口；
+4. 从手机等设备上移除 PalmTTY 根证书的信任配置（该信任在设备上独立于已删除的主机私钥）。
 
 
 ## 从 HTTPS 反代切换到 VPN 内网 HTTP
 
-通过 WireGuard 路由直接访问主机私有 IPv4 的 HTTP 入口时，使用现有 `server.exposure.mode: lan`。将 exposure 整个对象替换为只含 `mode: lan`，删除旧 reverseProxy 的 listenHost/origins 字段，保留端口、认证与应用配置，然后执行 `pnpm deploy:local` 生效。
+通过 WireGuard 路由直接访问主机私有 IPv4 的 HTTP 入口时，使用现有 `server.exposure.mode: lan`。将 exposure 整个对象替换为只含 `mode: lan`，删除旧 reverseProxy 的 listenHost/origins 字段，保留端口与认证，然后执行 `pnpm deploy:local` 生效。
 
 网络隧道不会改变浏览器 Origin，也不会让 HTTP 满足 Secure Cookie 的 HTTPS 条件。lan 配置会按当前主机私有 IPv4 生成精确来源并使用匹配 HTTP 的 Cookie；不能通过通配 Origin、关闭认证或伪造 Origin 修复登录。lan 本身面向私有网络，不等同于只允许 VPN 客户端；仅限 VPN 的访问控制仍由防火墙/路由策略负责。
-
-## 同一 IP 的 Wi-Fi / WireGuard 自启
-
-`server.privateGateway` 只维护具体私有 listenHost 和 Code httpsPort（默认 443），配合 lan。managed 应用只维护回环 port/autoStart，其 URL 统一派生；不接受 upstreamDns 或受管 url。只用 Harness 时无需启用 Code 或准备 CA。示例见 [web-integrations.md](web-integrations.md)。
-
-Wi-Fi 与 WireGuard 共用 IP 链接：PalmTTY HTTP、Code HTTPS、Harness HTTP。固定校验 Caddy 由 Agent 租约管理，后端只回环，代理只绑定指定内网 IP并拒绝公共来源；无 CoreDNS 或 53 端口。网关剔除上游 HTTP/WS 的 PalmTTY 会话 Cookie。相同 IP 不是 Cookie 主机隔离，适用于一个可信个人开发主机。
-
-Code 的 IP-SAN 证书沿用原 CA 自动续签，公开 `/network-setup/` 仅提供公有根证书/描述文件/说明，已有信任无需重装。主机应固定 IP。停旧 DNS 前，先把 WireGuard DNS 恢复为隧道可达的正常解析器；不能让客户端继续指向已停服务。
-
-部署使用 `pnpm deploy:local` 更新当前用户自启，不先卸载、不杀未知监听者，保留原令牌、CA、工作区和 Worker。导出的管理员 helper 仅更新 Node HTTP 与 Caddy 应用 HTTP/HTTPS 的具名、程序/私网地址/私有来源受限规则，并移除退休 DNS 规则；不自动提权、改手机 DNS 或改 NAS。
-
-真实验收分别使用手机 Wi-Fi 关闭 WireGuard、5G 开启 WireGuard；检查相同 IP 入口、上游登录、Code 目录/webview、API/WS、IP 证书与旧终端存活。主机烟测和手机尺寸模拟必须分别报告。
-
-### 启动失败与直接 HTTPS 检查
-
-私有网关启动失败显式设置非零退出并关闭 Agent 自有服务，使既有自启失败策略生效；不终止持久 Worker。直接 HTTPS 部署检查与本机授权复用有界请求器，以本机绑定地址连接、配置 HTTPS Origin 进行身份校验，以配置的服务器证书链作为显式本地信任锚（允许部分链），保持名称与证书验证；TLS 配置错误立即报错，不等待整个部署超时、不改系统信任。

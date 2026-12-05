@@ -20,25 +20,5 @@ sessions:
   replayBytes: 2097152
   maxSocketBufferedBytes: 2097152
 
-# Optional independently managed VS Code Web / DeepSeek Harness links.
-# URLs must use HTTPS (or loopback HTTP) and must NOT contain connection tokens.
-# integrations:
-#   vscodeWeb:
-#     mode: managed
-#     autoStart: false # personal opt-in; install official VS Code and accept its terms first
-#     port: 8000
-#     url: https://code.example.test/
-#   harness:
-#     mode: managed
-#     autoStart: true
-#     port: 3080
-#     url: https://harness.example.test/
-# External alternative: harness: { mode: external, url: https://harness.example.test/ }
-
-# Optional high-quality local novel reader. Start the separate Python sidecar,
-# configure PALMTTY_QWEN_TOKEN in both its environment and the Agent's env-file,
-# then enable this endpoint. The model never runs inside the terminal Worker.
-speech:
-  qwen:
-    enabled: false
-    port: 18765
+# That is the complete schema. Read-aloud uses the browser's own Web Speech
+# voices and needs no configuration; PalmTTY runs no speech server or model.

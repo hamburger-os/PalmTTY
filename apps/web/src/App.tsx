@@ -10,10 +10,6 @@ import {
 import {
   ApiError,
   authStatus,
-  integrationLinks,
-  ensureWebApp,
-  type WebAppId,
-  type WebAppCatalog,
   createSession,
   createWorkspace,
   deleteSession,
@@ -27,7 +23,6 @@ import {
   terminateSession,
   updateWorkspace
 } from "./api.js";
-import { WebApplicationLink } from "./WebApplicationLink.js";
 import { AppearanceControls } from "./AppearanceControls.js";
 import { Brand } from "./Brand.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -60,7 +55,6 @@ export function App() {
   const { t, error: translateError, connections } = useI18n();
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [capabilities, setCapabilities] = useState<RuntimeCapabilities | null>(null);
-  const [integrations, setIntegrations] = useState<WebAppCatalog | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspacePublic[]>([]);
   const [sessions, setSessions] = useState<SessionPublic[]>([]);
   const [activeSession, setActiveSession] = useState<SessionPublic | null>(null);
@@ -89,10 +83,8 @@ export function App() {
         setCapabilities(null);
         setError(translateError("runtime_capabilities_failed"));
       });
-    void integrationLinks().then(setIntegrations)
-      .catch(() => setError(t("integrations.loadFailed")));
     await refreshCatalog();
-  }, [refreshCatalog, translateError, t]);
+  }, [refreshCatalog, translateError]);
 
   useEffect(() => {
     void (async () => {
@@ -105,14 +97,6 @@ export function App() {
       }
     })();
   }, [loadAuthenticatedState, translateError]);
-
-  useEffect(() => {
-    if (!auth?.authenticated) return;
-    const poll = window.setInterval(() => {
-      void integrationLinks().then(setIntegrations).catch(() => undefined);
-    }, 4000);
-    return () => window.clearInterval(poll);
-  }, [auth?.authenticated]);
 
   useEffect(() => {
     if (!auth?.authenticated || activeSession) return;
@@ -186,7 +170,6 @@ export function App() {
     );
     return (
       <WorkspaceWorkbench
-        codeStatus={integrations?.apps.vscodeWeb}
         {...(activeWorkspace ? { workspace: activeWorkspace } : {})}
         activity={{
           kind: "terminal",
@@ -319,38 +302,6 @@ export function App() {
     }
   };
 
-  const renderWebApp = (id: WebAppId) => {
-    const info = integrations?.apps[id];
-    if (!info || info.phase === "disabled") return null;
-    const phase = info.phase;
-    const canRetry = info?.canEnsure &&
-      !["running", "starting", "detecting"].includes(phase);
-    return (
-      <section className="glass-card integration-entry" key={id}>
-        <div className="integration-detail">
-          <strong>{t(`integrations.${id}` as Parameters<typeof t>[0])}</strong>
-          <small>{t(`integrations.phase.${phase}` as Parameters<typeof t>[0])}</small>
-          {info?.detail && (
-            <small>{t(`integrations.detail.${info.detail}` as Parameters<typeof t>[0])}</small>
-          )}
-          {!info?.accessUrl && id === "harness" && phase === "running" && (
-            <small>{t("integrations.remoteSetup")}</small>
-          )}
-        </div>
-        <div className="integration-actions">
-          <WebApplicationLink id={id} status={info}/>
-          {canRetry && (
-            <button className="ghost compact" type="button" onClick={() => {
-              void ensureWebApp(id).then(() =>
-                integrationLinks().then(setIntegrations)
-              ).catch(() => setError(t("integrations.ensureFailed")));
-            }}>{t("integrations.retry")}</button>
-          )}
-        </div>
-      </section>
-    );
-  };
-
   const activities = [...sessions].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 
   return (
@@ -369,7 +320,6 @@ export function App() {
                 await logout();
                 setAuth({ enabled: true, authenticated: false });
                 setCapabilities(null);
-                setIntegrations(null);
                 setWorkspaces([]);
                 setSessions([]);
               })()}
@@ -381,10 +331,6 @@ export function App() {
       </header>
 
       {error && <div className="error-banner">{error}</div>}
-      <div className="card-grid" aria-label={t("integrations.applications")}>
-        {renderWebApp("vscodeWeb")}
-        {renderWebApp("harness")}
-      </div>
 
       <section>
         <div className="section-heading">

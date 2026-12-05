@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { qwenSpeechStatus, synthesizeQwenSpeech, type QwenSpeechStatus } from "./api.js";
 import { useI18n } from "./i18n.js";
 import {
   readerChapters, readerProgressKey, readerTextSignature, savedReaderPosition,
   type ReaderPosition
 } from "./reader-progress.js";
-import { BrowserSpeechOutput, QwenSpeechOutput, ReaderPlayback, type ReaderPlaybackState } from "./speech-playback.js";
-import { READER_PAGE_SIZE, speechParagraphs } from "./speech-segments.js";
+import { BrowserSpeechOutput, ReaderPlayback, type ReaderPlaybackState } from "./speech-playback.js";
+import { READER_PAGE_SIZE, MAX_SPEECH_SEGMENT_LENGTH, speechParagraphs } from "./speech-segments.js";
 import {
   chineseSpeechVoices, mayUseRemoteSpeech, selectInitialVoice, voiceOrigin
 } from "./speech-voices.js";
@@ -54,10 +53,6 @@ export function SpeechReader({ text, sourceId, onClose }: {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceUri, setVoiceUri] = useState(() => getSetting("palmtty.speech.voice", ""));
   const [approvedRemote, setApprovedRemote] = useState<string | null>(null);
-  const [engine, setEngine] = useState<"browser" | "qwen">("browser");
-  const [qwen, setQwen] = useState<QwenSpeechStatus | null>(null);
-  const [speaker, setSpeaker] = useState("Vivian");
-  const [style, setStyle] = useState<"neutral" | "story">("neutral");
   const [rate, setRate] = useState(() => preferredNumber("palmtty.speech.rate", RATES, 1));
   const [pitch, setPitch] = useState(() => preferredNumber("palmtty.speech.pitch", PITCHES, 1));
   const [volume, setVolume] = useState(() => preferredNumber("palmtty.speech.volume", VOLUMES, 1));
@@ -73,15 +68,6 @@ export function SpeechReader({ text, sourceId, onClose }: {
     );
   }
   const playback = playbackRef.current;
-
-  useEffect(() => {
-    let cancelled = false;
-    void qwenSpeechStatus().then((value) => { if (!cancelled) setQwen(value); })
-      .catch(() => { if (!cancelled) setQwen({
-        enabled: false, ready: false, model: null, speakers: [], styles: []
-      }); });
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => {
     if (!available) return;
@@ -121,12 +107,10 @@ export function SpeechReader({ text, sourceId, onClose }: {
   }, [pageStart, position.paragraph]);
 
   const selectedVoice = voices.find((voice) => voice.voiceURI === voiceUri);
-  const needsConsent = engine === "browser" && !!selectedVoice &&
+  const needsConsent = !!selectedVoice &&
     mayUseRemoteSpeech(selectedVoice) && approvedRemote !== selectedVoice.voiceURI;
   const canPlay = !parsed.tooMany && paragraphs.length > 0 &&
-    (engine === "browser"
-      ? available && !!selectedVoice && !needsConsent
-      : !!qwen?.ready && qwen.speakers.includes(speaker) && qwen.styles.includes(style));
+    available && !!selectedVoice && !needsConsent;
 
   const stop = () => {
     previewRef.current?.controller.abort();
@@ -157,18 +141,14 @@ export function SpeechReader({ text, sourceId, onClose }: {
 
   const playFrom = (paragraph: number, offset = 0) => {
     const target = Math.max(0, Math.min(paragraph, paragraphs.length - 1));
-    if (!canPlay) {
+    if (!canPlay || !selectedVoice) {
       setPosition({ paragraph: target, offset: 0 });
       return;
     }
     stop();
     setError(null);
-    const output = engine === "browser" && selectedVoice
-      ? new BrowserSpeechOutput(window.speechSynthesis, selectedVoice, rate, pitch, volume)
-      : new QwenSpeechOutput(
-          (chunk, signal) => synthesizeQwenSpeech(chunk, speaker, style, signal), rate
-        );
-    void playback.start(paragraphs, target, output, engine === "browser" ? 180 : 260, offset)
+    const output = new BrowserSpeechOutput(window.speechSynthesis, selectedVoice, rate, pitch, volume);
+    void playback.start(paragraphs, target, output, MAX_SPEECH_SEGMENT_LENGTH, offset)
       .catch(() => setError(t("reader.speechError")));
   };
 
@@ -179,11 +159,6 @@ export function SpeechReader({ text, sourceId, onClose }: {
     playFrom(position.paragraph, position.offset);
   };
 
-  const changeEngine = (next: "browser" | "qwen") => {
-    stop();
-    setEngine(next);
-    setError(null);
-  };
   const changeVoice = (next: string) => {
     stop();
     setVoiceUri(next);
@@ -222,13 +197,6 @@ export function SpeechReader({ text, sourceId, onClose }: {
           </button>
         </div>
         <div className="speech-reader-options">
-          <label>{t("reader.engine")}
-            <select className="glass-input glass-select" value={engine}
-              onChange={(event) => changeEngine(event.target.value as "browser" | "qwen")}>
-              <option value="browser">{t("reader.browserEngine")}</option>
-              {qwen?.enabled && <option value="qwen">Qwen3-TTS</option>}
-            </select>
-          </label>
           {chapters.length > 1 && (
             <label>{t("reader.chapter")}
               <select className="glass-input glass-select" value={selectedChapter}
@@ -241,42 +209,20 @@ export function SpeechReader({ text, sourceId, onClose }: {
               </select>
             </label>
           )}
-          {engine === "browser" ? (
-            <label>{t("reader.voice")}
-              <select className="glass-input glass-select" value={voiceUri}
-                onChange={(event) => changeVoice(event.target.value)} disabled={!available}>
-                <option value="">{t("reader.chooseVoice")}</option>
-                {voices.map((voice) => (
-                  <option key={voice.voiceURI} value={voice.voiceURI}>
-                    {voice.name} ({voice.lang}) · {t(
-                      voiceOrigin(voice) === "local" ? "reader.voiceLocal" :
-                      voiceOrigin(voice) === "remote" ? "reader.voiceRemote" : "reader.voiceUnknown"
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <>
-              <label>{t("reader.voice")}
-                <select className="glass-input glass-select" value={speaker} onChange={(event) => {
-                  stop(); setSpeaker(event.target.value);
-                }}>
-                  {(qwen?.speakers ?? []).map((name) => <option key={name}>{name}</option>)}
-                </select>
-              </label>
-              <label>{t("reader.style")}
-                <select className="glass-input glass-select" value={style}
-                  onChange={(event) => { stop(); setStyle(event.target.value as "neutral" | "story"); }}>
-                  {(qwen?.styles ?? ["neutral"]).map((value) => (
-                    <option key={value} value={value}>
-                      {t(value === "story" ? "reader.story" : "reader.neutral")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
+          <label>{t("reader.voice")}
+            <select className="glass-input glass-select" value={voiceUri}
+              onChange={(event) => changeVoice(event.target.value)} disabled={!available}>
+              <option value="">{t("reader.chooseVoice")}</option>
+              {voices.map((voice) => (
+                <option key={voice.voiceURI} value={voice.voiceURI}>
+                  {voice.name} ({voice.lang}) · {t(
+                    voiceOrigin(voice) === "local" ? "reader.voiceLocal" :
+                    voiceOrigin(voice) === "remote" ? "reader.voiceRemote" : "reader.voiceUnknown"
+                  )}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>{t("reader.rate")}
             <select className="glass-input glass-select" value={rate} onChange={(event) => {
               stop();
@@ -288,34 +234,32 @@ export function SpeechReader({ text, sourceId, onClose }: {
             </select>
           </label>
         </div>
-        {engine === "browser" && (
-          <details className="speech-reader-advanced">
-            <summary>{t("reader.moreSettings")}</summary>
-            <div className="speech-reader-options">
-              <label>{t("reader.pitch")}
-                <select className="glass-input glass-select" value={pitch} onChange={(event) => {
-                  stop();
-                  const next = Number(event.target.value);
-                  setPitch(next);
-                  putSetting("palmtty.speech.pitch", String(next));
-                }}>
-                  {PITCHES.map((value) => <option key={value}>{value}</option>)}
-                </select>
-              </label>
-              <label>{t("reader.volume")}
-                <select className="glass-input glass-select" value={volume} onChange={(event) => {
-                  stop();
-                  const next = Number(event.target.value);
-                  setVolume(next);
-                  putSetting("palmtty.speech.volume", String(next));
-                }}>
-                  {VOLUMES.map((value) => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
-                </select>
-              </label>
-            </div>
-          </details>
-        )}
-        {engine === "browser" && !!selectedVoice && !needsConsent && (
+        <details className="speech-reader-advanced">
+          <summary>{t("reader.moreSettings")}</summary>
+          <div className="speech-reader-options">
+            <label>{t("reader.pitch")}
+              <select className="glass-input glass-select" value={pitch} onChange={(event) => {
+                stop();
+                const next = Number(event.target.value);
+                setPitch(next);
+                putSetting("palmtty.speech.pitch", String(next));
+              }}>
+                {PITCHES.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </label>
+            <label>{t("reader.volume")}
+              <select className="glass-input glass-select" value={volume} onChange={(event) => {
+                stop();
+                const next = Number(event.target.value);
+                setVolume(next);
+                putSetting("palmtty.speech.volume", String(next));
+              }}>
+                {VOLUMES.map((value) => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
+              </select>
+            </label>
+          </div>
+        </details>
+        {!!selectedVoice && !needsConsent && (
           <div className="speech-reader-actions">
             <button type="button" className="ghost compact" onClick={previewVoice}>
               {t("reader.previewVoice")}
@@ -336,15 +280,11 @@ export function SpeechReader({ text, sourceId, onClose }: {
             </button>
           </div>
         )}
-        {engine === "browser" && !available &&
+        {!available &&
           <p role="status" className="tool-hint">{t("reader.unsupported")}</p>}
-        {engine === "browser" && available && voices.length === 0 &&
+        {available && voices.length === 0 &&
           <p role="status" className="tool-hint">{t("reader.noVoices")}</p>}
-        {engine === "qwen" && !qwen?.ready &&
-          <p role="status" className="tool-hint">{t("reader.qwenUnavailable")}</p>}
         {state === "preparing" && <p role="status" className="tool-hint">{t("reader.preparing")}</p>}
-        {engine === "qwen" && state === "paused" && playback.needsUserGesture &&
-          <p role="status" className="tool-hint">{t("reader.audioUnlock")}</p>}
         {parsed.tooMany && <p role="alert" className="tool-inline-error">{t("reader.tooMany")}</p>}
         {error && <p role="alert" className="tool-inline-error">{error}</p>}
         <p className="tool-hint">{t("reader.hint")}</p>

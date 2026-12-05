@@ -3,7 +3,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   configPathFromEnvironment,
-  integrationAccessUrl,
   exposureOrigins,
   isPrivateIpv4,
   lanAgentUrls,
@@ -39,26 +38,18 @@ describe("configuration", () => {
     expect(config.auth.maxLoginSessions).toBe(32);
     expect(config.sessions.maxSessions).toBe(8);
     expect(config.sessions.exitedRetentionMinutes).toBe(30);
-    expect(config.integrations).toEqual({});
   });
 
-  it("validates credential-free integration origins", () => {
-    const config = parseConfig({
-      integrations: {
-        vscodeWeb: { mode: "managed", port: 8000 },
-        harness: { mode: "external", url: "https://dsh.example.test/" }
-      }
-    });
-    expect(integrationAccessUrl(config,"vscodeWeb")).toBe("http://127.0.0.1:8000/");
-    // The abandoned third-party code-server key is not a compatibility alias.
-    expect(() => parseConfig({ integrations: { codeServer: "https://code.example.test/" } })).toThrow();
-    for (const value of [
-      "http://192.168.0.2:8000",
-      "javascript:alert(1)",
-      "https://dsh.example.test/?token=secret",
-      "https://person:secret@dsh.example.test/"
+  it("names removed configuration keys instead of reporting unknown-key noise", () => {
+    for (const input of [
+      { integrations: { vscodeWeb: { mode: "managed" } } },
+      { integrations: {} },
+      { speech: { qwen: { enabled: true } } },
+      { speech: {} },
+      { server: { privateGateway: { listenHost: "192.168.1.3" } } },
+      { server: { privateGateway: {} } }
     ]) {
-      expect(() => parseConfig({ integrations: { harness: { mode: "external", url: value } } })).toThrow();
+      expect(() => parseConfig(input)).toThrow(/was removed in PalmTTY 0\.4\.0/u);
     }
   });
 
@@ -241,45 +232,3 @@ describe("configuration", () => {
 });
 
 
-it("rejects legacy integration strings, shared Origins and conflicting managed ports", () => {
-  for (const integrations of [
-    { harness: "https://harness.example.test/" },
-    { harness: { mode: "managed", port: 7688 } },
-    { harness: { mode: "external", url: "http://127.0.0.1:7688/" } },
-    { harness: { mode: "external", url: "https://app.example.test/" }, vscodeWeb: { mode: "external", url: "https://app.example.test/" } }
-  ]) expect(() => parseConfig({ integrations })).toThrow();
-  expect(parseConfig({ integrations: { vscodeWeb: { mode: "managed" } } }).integrations.vscodeWeb)
-    .toEqual({ mode: "managed", port: 8000, autoStart: false });
-});
-
-it("derives IP entries from one gateway and supports independently enabled applications", () => {
-  const server = {port:17688,exposure:{mode:"lan"},privateGateway:{listenHost:"192.168.1.3"}};
-  const config = parseConfig({server,integrations:{vscodeWeb:{mode:"managed"},harness:{mode:"managed"}}});
-  expect(integrationAccessUrl(config,"vscodeWeb")).toBe("https://192.168.1.3/");
-  expect(integrationAccessUrl(config,"harness")).toBe("http://192.168.1.3:3080/");
-  const code = parseConfig({server:{...server,privateGateway:{listenHost:"192.168.1.3",httpsPort:8443}},integrations:{vscodeWeb:{mode:"managed"}}});
-  expect(integrationAccessUrl(code,"vscodeWeb")).toBe("https://192.168.1.3:8443/");
-  const harness = parseConfig({server,integrations:{harness:{mode:"managed",port:3081}}});
-  expect(integrationAccessUrl(harness,"harness")).toBe("http://192.168.1.3:3081/");
-  expect(integrationAccessUrl(harness,"vscodeWeb")).toBeUndefined();
-});
-
-it("rejects obsolete gateway DNS/managed URLs and conflicting gateway ports", () => {
-  const server={port:17688,exposure:{mode:"lan"},privateGateway:{listenHost:"192.168.1.3"}};
-  const integrations={vscodeWeb:{mode:"managed"},harness:{mode:"managed"}};
-  for(const input of [
-    {server:{...server,privateGateway:{listenHost:"192.168.1.3",upstreamDns:"192.168.1.1"}},integrations},
-    {server,integrations:{harness:{mode:"managed",url:"http://192.168.1.3:3080/"}}},
-    {server,integrations:{}},
-    {server:{...server,exposure:{mode:"local"}},integrations},
-    {server:{...server,privateGateway:{listenHost:"8.8.8.8"}},integrations},
-    ...[17688,8000,3080].map(httpsPort=>({server:{...server,privateGateway:{listenHost:"192.168.1.3",httpsPort}},integrations}))
-  ]) expect(()=>parseConfig(input)).toThrow();
-});
-
-it("checks derived and external Origins together while allowing distinct IP ports",()=>{
-  const server={port:17688,exposure:{mode:"lan"},privateGateway:{listenHost:"192.168.1.3"}};
-  expect(()=>parseConfig({server,integrations:{vscodeWeb:{mode:"managed"},harness:{mode:"external",url:"https://192.168.1.3/"}}})).toThrow();
-  const config=parseConfig({server,integrations:{vscodeWeb:{mode:"managed"},harness:{mode:"external",url:"https://192.168.1.3:8443/"}}});
-  expect(integrationAccessUrl(config,"harness")).toBe("https://192.168.1.3:8443/");
-});

@@ -2,14 +2,14 @@
 
 A coding agent should not declare a repository-wide task complete before the relevant gates pass.
 
-## External integration acceptance
+## Scope reduction acceptance
 
-- No leftover Remote App/RDP endpoints, AppWorker, WebRTC, native capture, ICE configuration or release smoke dependencies.
-- V4 Workspaces contain only core and Terminal settings. The optional one-shot v3 converter validates every projected record with the canonical WorkspaceDefinitionSchema, rejects duplicate IDs and malformed records without writing output, and never overwrites an existing v4 file. Integration URLs require HTTPS, loopback HTTP, or derived managed LAN Harness HTTP, reject username/password/query/fragment, and are returned only after authentication with no-store.
-- Absent integrations are hidden; configured applications have independent links. Harness reuses the official operator-installed runtime (Windows Desktop public CLI), starts only on loopback and shares upstream history under its single-writer contract; process ownership and error statuses stay in Agent, with Code opening the persisted host workspace folder. official VS Code CLI discovery never launches an unauthorized VS Code Server service; an external URL is not an availability claim.
+- No leftover integration surface: no `integrations`/`speech`/`server.privateGateway` config key, no `/api/v1/integrations*` or `/api/v1/speech/*` route, no managed-web-app engine, private gateway, Caddy provisioning, `/network-setup/` mount, local-operator handoff or `app:authorize` script. `grep -ri "vscodeWeb\|PALMTTY_QWEN_TOKEN"` must hit only the removal error message and the tests asserting that rejection — never a route, module or accepted key.
+- `parseConfig` rejects each removed key with an error naming the removal and the required operator action; a strict-schema unknown-key message is not acceptable. `pnpm deploy:local` ends with a successful `/api/v1/health` check plus one authenticated login using the configured `tokenEnv`, so a wrong token fails the deployment instead of failing later in the browser. A `local_agent_*` transport or certificate-identity error must abort immediately rather than consume the health-check deadline.
+- Packaging and smoke still pass after the Qwen sidecar is gone: no copy step, no sidecar assertion, no `tools/qwen3-tts-server.py`.
+- Host cleanup is documented and performed explicitly: `%LOCALAPPDATA%\PalmTTY\private-network\` (Caddy binary and CA private keys), the `PalmTTY-PrivateHTTPS` firewall rule and any device-installed PalmTTY root certificate are removed; `PalmTTY-PrivateHTTP` and the Agent listener keep working.
 - Preserve all terminal reconnect, Session Worker, Git/Files/Artifacts, speech and mobile presentation tests.
-- Reject same-origin third-party app proxy and remote loopback/token URL disclosure. Independent remote access, Codex extension and Windows Ctrl+C behavior still require real-host acceptance.
-
+- V4 Workspaces still contain only core and Terminal settings, and the one-shot v3 converter keeps its validation behavior.
 ## Static/documentation
 
 ~~~text
@@ -226,9 +226,8 @@ The task summary should identify:
 ## Optional speech reader acceptance (2026-10-20)
 
 - Web voices: display Chinese languages only (zh, zh-Hans/Hant, cmn, yue and supported regional varieties), exclude English/Japanese even when their names contain Chinese, reject stale saved non-Chinese preferences, and show a clear no-Chinese-voice state. Keep local/remote/unknown privacy labels, local-Chinese-only default, explicit consent and revoke for remote/unknown, dynamic voiceschanged, preview privacy, error/cancel races, pause/resume and segment UTF-16 positions.
-- Reader: paragraph/chapter navigation, full-text signature invalidation, 20,000 paragraph/120 visible row bounds, 8 MiB complete-file cap, no text storage/logging, shared playback state across browser/Qwen and cancellation on file switch.
-- Qwen: configuration strict validation, disabled-by-default behavior, status authentication, POST authenticated exact Origin, token absent, invalid and oversized text, speaker/style allowlist, fixed 127.0.0.1 upstream, 8 MiB audio cap and WAV header validation, model unavailable/timeout, single inflight inference and cache bounds; fake service tests cannot prove actual Qwen output quality or GPU load.
-- Deployment: packaged optional Python sidecar script, no model bundled, pinned operator-downloaded model, private PALMTTY_QWEN_TOKEN env, ordinary Windows/Linux Agent packaging unchanged; native iOS Safari/Android Chrome voice availability, media activation, lock screen and background playback require real-device checks.
+- Reader: paragraph/chapter navigation, full-text signature invalidation, 20,000 paragraph/120 visible row bounds, 8 MiB complete-file cap, no text storage/logging, and cancellation on file switch.
+- Deployment: ordinary Windows/Linux Agent packaging is unchanged and ships no speech sidecar; native iOS Safari/Android Chrome voice availability, media activation, lock screen and background playback require real-device checks.
 
 
 ## Node 24 runtime acceptance
@@ -236,24 +235,4 @@ The task summary should identify:
 - Run the runtime checker against `.node-version` and `package.json` engine range; Node types must be major 24 and frozen-lockfile installation must succeed.
 - Windows PowerShell/ConPTY and Linux `node-pty` worker tests must pass on Node 24, including spawn, exit, resize, restart/replay and recovery.
 - Native Windows/Linux distribution smoke must run the bundled Node binary and match `release-manifest.nodeVersion` and `.node-version`; Security Audit and CodeQL must pass at the final head.
-- Owner-host autostart and old detached Worker cleanup need real-device confirmation; no Node 22 fallback is maintained; managed Harness provisioning is covered in the integration section below.
-
-
-
-
-## Managed Web applications and independent links
-
-- Legacy strings, obsolete managed URLs/DNS fields, conflicting listener/HTTPS entry ports and shared PalmTTY/application Origins are rejected. External mode never installs locally; absent entries are disabled; autoStart is host-only and default off.
-- Agent starts configured apps without browser login; catalogue polling has no launch side effects. Distinguish install/startup timeouts. Bounded npm output truncates without terminating successful installation.
-- Reclaim owned descendants after lease close, wrapper exit and creator termination; verify listeners release while independent Terminal Workers survive. Never kill by saved PID or unknown port.
-- Complete Harness readiness lines only; official Code URLs without trailing newline require successful token authentication, not partial-token matching.
-- Catalogue/rendered href never contain secrets. Authorization requires authentication + exact Origin, no-store/no-referrer, fixed derived managed IP target; local operator classification rejects proxy headers and nonlocal socket addresses.
-- No application iframe, embedUrl or visit cache remains. Four real tabs plus an independent Code action remain reachable; Code opens the persisted host folder and does not remount the terminal. Verify 3 themes x 2 modes, reduced motion, portrait/short landscape, popup failure, credential-free href and explicit handoff.
-- IP gateway derives Code HTTPS and Harness HTTP from one address/ports, independently enabled applications, private-source fencing, IP-SAN/CA trust, public setup MIME and matching firewall ports. It never runs DNS. Verify real Caddy HTTP/WS cookie stripping preserves upstream cookies, repeated cookies are removed and the same host is treated as trusted rather than port-isolated.
-- Actual phone Wi-Fi with WireGuard off and 5G with WireGuard on must both use the same IP links; record host smoke and physical-device acceptance separately. Restore a normal reachable tunnel DNS before retiring CoreDNS.
-
-- Required private-gateway startup failure must close the listener with nonzero exit status. Native listening lifecycle starts owned services once; closing during startup must prevent later process creation.
-- Direct HTTPS local deployment/authorization verifies DNS-only and IPv6-SAN certificates while connecting over loopback; wrong Origin identity remains rejected and TLS errors do not become an 11-minute retry loop.
-- Operator phone access was confirmed on 2026-10-26. Small-screen quality of third-party applications is a known upstream limitation; do not equate this confirmation with exhaustive extension/OAuth/keyboard acceptance.
-
-- The seventh integration authorization request in the shared six-request window returns 429; route metadata must remain backed by the real limiter. A rate-limited link click still navigates to the clean target, preserving existing upstream sessions without releasing another bootstrap credential.
+- Owner-host autostart and old detached Worker cleanup need real-device confirmation; no Node 22 fallback is maintained.

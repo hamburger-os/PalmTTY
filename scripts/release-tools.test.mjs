@@ -77,19 +77,19 @@ test("accepts only fully reviewed permissive production dependency expressions",
 test("accepts only the exactly reviewed DOMPurify Apache alternative", () => {
   const license = "(MPL-2.0 OR Apache-2.0)";
   assert.equal(inspectLicenseReport({ [license]: [
-    { name: "dompurify", versions: ["3.4.17"], license }
+    { name: "dompurify", versions: ["3.5.1"], license }
   ] }).packageCount, 1);
   for (const [name, versions] of [
     ["dompurify", ["3.4.15"]],
-    ["not-dompurify", ["3.4.17"]],
-    ["dompurify", ["3.4.17", "3.4.15"]]
+    ["not-dompurify", ["3.5.1"]],
+    ["dompurify", ["3.5.1", "3.4.15"]]
   ]) {
     assert.throws(() => inspectLicenseReport({ [license]: [
       { name, versions, license }
     ] }));
   }
   assert.throws(() => inspectLicenseReport({ "MPL-2.0": [
-    { name: "dompurify", versions: ["3.4.17"], license: "MPL-2.0" }
+    { name: "dompurify", versions: ["3.5.1"], license: "MPL-2.0" }
   ] }));
 });
 

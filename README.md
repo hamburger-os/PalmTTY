@@ -18,9 +18,9 @@ Mobile-first · self-hosted · Windows-first · Host + WSL runtimes · xterm.js
 > [!WARNING]
 > PalmTTY exposes an interactive shell with the privileges of the OS user running the Agent. Treat compromise as workstation compromise. Use a private HTTPS entry point or an authenticated HTTPS reverse proxy; do not expose an unauthenticated Agent port to the Internet.
 
-PalmTTY is a self-hosted remote development workbench centered on durable Terminal Sessions, workspace Git/Files/Artifacts, and optional independent links to official VS Code Web and DeepSeek Harness. Codex/Claude/Pi CLIs remain ordinary terminal workloads.
+PalmTTY is a self-hosted remote development workbench centered on durable Terminal Sessions, workspace Git/Files/Artifacts, and browser-local read-aloud. Codex/Claude/Pi CLIs remain ordinary terminal workloads.
 
-PalmTTY 是一个面向远程设备、针对移动端优化的自托管远程开发工作台。Windows Host、WSL、Linux Host 使用独立持久的 Terminal Worker；Git/Files/Artifacts 保持工作区工具。微软官方 VS Code Web 与 DeepSeek Harness 可按本机明确配置独立管理；Harness 复用已安装的官方桌面版（Windows）或官方 CLI（POSIX），共享其会话历史。两款应用都使用独立认证与 Web Origin。Codex CLI 仍是终端启动命令。
+PalmTTY 是一个面向远程设备、针对移动端优化的自托管远程开发工作台。Windows Host、WSL、Linux Host 使用独立持久的 Terminal Worker；Git/Files/Artifacts 保持工作区工具，朗读只在浏览器本地进行。Codex CLI 仍是终端启动命令。
 
 ## Terminal touch controls / 手机终端触摸控制
 
@@ -43,7 +43,7 @@ On touch devices, the terminal starts in **Browse** mode: swipe to review local 
 | Reconnect | Short disconnects preserve xterm with bounded replay; long suspension or renderer congestion restores a bounded canonical snapshot (PTY survives) |
 | Session lifecycle | Explicit terminate / restart-as-replacement / retained clear; no ambiguous close/kill control |
 | Mobile terminal | xterm.js PWA, touch special-key bar, on-demand long-text input |
-| Novel reading / 小说朗读 | Read-only novel reader with all browser voices (local-first, remote opt-in), optional private-host Qwen3-TTS CustomVoice, saved chapter/paragraph offsets, bounded paging (8 MiB / 20,000 paragraphs) |
+| Novel reading / 小说朗读 | Read-only novel reader with browser-local voices only (local-first, per-voice consent for remote/unknown voices), saved chapter/paragraph offsets, bounded paging (8 MiB / 20,000 paragraphs) |
 | Authentication | Single-user bootstrap token + HttpOnly session cookie |
 | Network exposure | Explicit `local` / `lan` / `reverseProxy` / direct `https` profiles; HTTPS/private entry is recommended |
 | Agent restart persistence | Implemented: independent Session Worker + authenticated local rediscovery |
@@ -60,26 +60,15 @@ PalmTTY is intentionally narrower than a browser IDE:
 - **Keep remote authority explicit.** Workspace changes are persistent authenticated mutations, not ad-hoc Session parameters. A Workspace may contain bounded environment variables, but Session creation/restart cannot inject temporary cwd/shell/env overrides.
 - **Stay AI-vendor-neutral.** Codex, Claude Code, OpenCode and other terminal tools are workloads, not protocol dependencies.
 
-## Managed Web applications / 独立 Web 应用
+Third-party Web application integration was removed in 0.4.0: PalmTTY no longer manages, proxies or links official VS Code Web or DeepSeek Harness.
 
-Code and Harness have explicit `managed` / `external` configuration and independent authentication. Managed apps start with the Agent only when host autoStart is enabled; external entries never install locally. Harness reuses the official Desktop public CLI on Windows (operator-installed dsh on POSIX), preserving shared history and sequential session ownership. Official Code must be separately installed and its applicable terms reviewed; PalmTTY does not accept them automatically or disable token protection.
-
-```yaml
-integrations:
-  vscodeWeb: { mode: managed, autoStart: false, port: 8000 }
-  harness: { mode: managed, autoStart: true, port: 3080 }
-```
-
-Local defaults are `127.0.0.1:8000` and `127.0.0.1:3080`. The optional LAN gateway derives managed application IP entries from one address and ports, without private DNS or duplicated managed URLs. Code uses trusted HTTPS for secure-context features; Harness uses private HTTP. Both open independently with explicit sign-in handoff; catalogue/rendered links contain no bootstrap secrets. See [Web integrations](docs/community/web-integrations.md) and [proxy template](examples/web-apps.Caddyfile).
-
-中文：本机个人启动由配置明确选择，默认关闭；Harness 不再下载副本，Windows 复用桌面版，历史按上游单写锁轮流接续；受管应用有独立进程容器，停止 Agent 回收应用但保留终端 Worker。Code 从工作区附件右侧进入并打开当前主机目录；Harness 从首页卡片进入。首次单独授权，远程设备不能使用开发主机回环地址。源码一键部署使用 `pnpm deploy:local`，可选内网 IP 网关，无需私有 DNS；PalmTTY/Harness 使用 HTTP，Code 使用可信 IP HTTPS。已有根信任可复用。
+中文：第三方 Web 应用集成已在 0.4.0 移除，PalmTTY 不再管理、代理或链接微软官方 VS Code Web 与 DeepSeek Harness。
 
 ## Architecture / 架构
 
 ```text
 Browser/PWA -> PalmTTY Agent (auth, Workspace, Git, Files)
                     -> detached per-session Terminal Worker -> Host/WSL PTY
-Independent page links -> official VS Code Web / Harness Web
 ```
 
 ## Install / 安装
@@ -164,7 +153,7 @@ pnpm start
 
 With the example config, open `http://127.0.0.1:17688`. Linux uses the native Host runtime and Unix-domain-socket Worker IPC; WSL is a separate Windows runtime adapter.
 
-Use `pnpm deploy:local` for source deployment and explicit managed/external objects in your configuration. See [Web integrations](docs/community/web-integrations.md). The optional IP gateway handles local proxy/certificates; device root trust and restricted firewall setup remain explicit.
+Use `pnpm deploy:local` for source deployment: it installs frozen dependencies, builds, runs preflight, registers current-user autostart and then verifies the started Agent through `/api/v1/health`.
 
 ## Autostart / 开机自启
 

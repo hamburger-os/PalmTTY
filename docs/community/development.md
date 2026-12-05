@@ -146,6 +146,6 @@ Automatic dependency PRs must pass Windows and Ubuntu CI, packaging smoke, secur
 
 ### Node 24 toolchain contract / Node 24 工具链契约
 
-**English:** CI, Distribution, Security Audit, and Release read `.node-version` through `actions/setup-node`. The runtime checker validates the Node executable and declared engine range; `@types/node` and the frozen lockfile match major 24. Native Windows/Linux jobs compile and test `node-pty`. Installed-runtime smoke executes the bundled Node binary and checks its version against the release manifest and the pinned minimum. Harness automatic installation is a separate feature, not part of this migration.
+**English:** CI, Distribution, Security Audit, and Release read `.node-version` through `actions/setup-node`. The runtime checker validates the Node executable and declared engine range; `@types/node` and the frozen lockfile match major 24. Native Windows/Linux jobs compile and test `node-pty`. Installed-runtime smoke executes the bundled Node binary and checks its version against the release manifest and the pinned minimum.
 
-**中文：** `.node-version` 统一 CI/发布的精确 Node 版本，`package.json` 规定受支持的 Node 24 范围。类型与 frozen 锁文件一致，Windows/Linux 原生 runner 验证 `node-pty`，安装态 smoke 核对内置 Node 和发行 manifest。Harness 自动部署属于独立阶段。
+**中文：** `.node-version` 统一 CI/发布的精确 Node 版本，`package.json` 规定受支持的 Node 24 范围。类型与 frozen 锁文件一致，Windows/Linux 原生 runner 验证 `node-pty`，安装态 smoke 核对内置 Node 和发行 manifest。
