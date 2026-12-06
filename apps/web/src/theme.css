@@ -185,6 +185,7 @@ html[data-theme="light"] {
   --lg-destructive: var(--danger);
   --lg-glass: rgba(26, 30, 36, .3);
   --lg-glass-active: rgba(48, 54, 62, .64);
+  --lg-scrim: var(--overlay);
   --lg-rim-shine: .46;
   --lg-corner-shape: squircle;
   --lg-blur: 14px;
