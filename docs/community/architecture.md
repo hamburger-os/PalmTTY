@@ -34,7 +34,7 @@ PalmTTY Agent (Fastify)
 ### Repository components
 
 - apps/agent: HTTP/WebSocket control plane, authentication, security gates, Worker discovery and browser↔Worker proxying.
-- apps/web: mobile-first React/xterm Session workbench with Terminal / Git / Files / Artifacts panes. Its visual theme/performance preference and selected pane are browser-local presentation state; they do not enter Agent, Workspace or Session authority.
+- apps/web: mobile-first React/xterm Session workbench with Terminal / Git / Files / Artifacts panes. Its appearance/render-quality preference and selected pane are browser-local presentation state; they do not enter Agent, Workspace or Session authority.
 - packages/protocol: executable browser protocol schemas.
 - packages/config: operator YAML schema for server/auth/session policy.
 - Agent workspace store: versioned per-user persistent workspace catalog, separate from operator YAML.
@@ -58,7 +58,7 @@ Restarting or replacing only the PalmTTY Agent disconnects browser/control socke
 
 PalmTTY is not persistent across OS reboot, user logoff, or Worker-process loss.
 
-Login sessions remain in Agent memory, so after Agent restart the user signs in again before reattaching the surviving terminal.
+Login sessions survive an Agent restart: the Agent persists only SHA-256 digests of the random session ids (plus creation/expiry times and a token-derived fingerprint) in the current-user data directory, so the browser keeps its original cookie across the restart. Sessions retain an absolute TTL with lazy sliding renewal, a bounded count and logout revocation; rotating the configured access token invalidates every persisted session.
 
 ### Local Worker IPC
 
@@ -89,7 +89,7 @@ The single GFM/Marked pipeline now renders safe formatting HTML, footnotes, prev
 
 ## 中文
 
-PalmTTY 是一个单用户、自托管的交互式开发终端控制面。Web 端主题与视觉性能档只属于浏览器本地展示状态，不进入 Agent、Workspace 或 Session 权限/持久化模型。
+PalmTTY 是一个单用户、自托管的交互式开发终端控制面。Web 端外观与渲染质量档只属于浏览器本地展示状态，不进入 Agent、Workspace 或 Session 权限/持久化模型。
 
 每个 Session 由独立 detached Worker 持有。Worker 是 PTY、headless xterm、输出序号、有限 replay 和退出保留期的唯一 canonical owner；Agent 只负责 Web/API、认证、安全策略、Worker 发现与浏览器代理。
 
@@ -101,7 +101,7 @@ Session 生命周期动作明确分离：“终止”把活动会话推进为 `s
 - WebSocket 重连后通过 replay/snapshot 恢复；
 - Agent 重启后 Worker/PTY 继续运行，新 Agent 可重新发现同一 Session。
 
-不承诺 Windows/主机重启、用户注销或 Worker 本身死亡后的终端持久化。Agent 登录 Session 仍只在内存中，所以 Agent 重启后需要重新登录，再附着原终端。
+不承诺 Windows/主机重启、用户注销或 Worker 本身死亡后的终端持久化。登录 Session 可跨 Agent 重启继续使用：Agent 只持久化随机 Session id 的 SHA-256 摘要，以及创建/过期时间和由配置 token 派生的 fingerprint，因此浏览器原 Cookie 在 Agent 重启后仍然有效。Session 仍有绝对过期（默认 30 天）、数量上限、注销撤销和剩余时间不足一半时的惰性滑动续期；轮换配置的 access token 会使全部持久化 Session 失效。
 
 Windows 本地控制 IPC 使用 Named Pipe；其他当前 CI 平台使用 Unix domain socket。每个 Worker 有独立 256-bit secret，创建时只经匿名 stdin 传入，不发送到浏览器。持久化 PID 只用于诊断，不能作为 kill authority。Agent 暂时无法连接 Worker 并不等于 Worker 已死亡，因此不会仅因 IPC 超时删除可能仍存活 Worker 的恢复能力；已接管 Worker 的控制连接会持续退避重连。Worker 自己拥有 recovery metadata，文件缺失时会重新发布；如果发现恢复权限被其他内容替换，则 fail closed。
 

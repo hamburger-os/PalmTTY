@@ -141,7 +141,7 @@ export function ArtifactsPane({
 
   return (
     <>
-      <section className={`artifacts-pane tool-pane glass-content${selected ? " has-preview" : ""}`}>
+      <section className={`artifacts-pane tool-pane pane-surface${selected ? " has-preview" : ""}`}>
         <div className="artifact-browser">
           <div className="tool-pane-toolbar">
             <div className="tool-pane-title">

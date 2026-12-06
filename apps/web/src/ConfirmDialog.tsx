@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-import { ensureModalDialogOpen } from "./dialog-controller.js";
+import { Button, Dialog } from "glisse";
 import { useI18n } from "./i18n.js";
 
 type Props = {
@@ -13,6 +12,12 @@ type Props = {
   onConfirm(): void;
 };
 
+/**
+ * Binary confirmation on glisse glass.
+ *
+ * The safe action (cancel) stays first, so the dialog opens with focus on it;
+ * a busy confirmation cannot be dismissed and keeps its local error visible.
+ */
 export function ConfirmDialog({
   title,
   message,
@@ -24,50 +29,35 @@ export function ConfirmDialog({
   onConfirm
 }: Props) {
   const { t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    ensureModalDialogOpen(dialog);
-    window.requestAnimationFrame(() => cancelRef.current?.focus());
-  }, []);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="confirm-dialog glass-modal"
-      aria-labelledby="confirm-dialog-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onCancel();
+    <Dialog
+      open
+      className="confirm-dialog"
+      dismissible={!busy}
+      title={title}
+      description={message}
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel();
       }}
+      actions={
+        <>
+          <Button type="button" disabled={busy} onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="filled"
+            destructive={danger}
+            loading={busy}
+            onClick={onConfirm}
+          >
+            {confirmLabel ?? t("common.confirm")}
+          </Button>
+        </>
+      }
     >
-      <div className="confirm-dialog-body">
-        <h2 id="confirm-dialog-title">{title}</h2>
-        <p>{message}</p>
-        {error && <p className="tool-inline-error" role="alert">{error}</p>}
-      </div>
-      <div className="confirm-dialog-actions">
-        <button
-          ref={cancelRef}
-          type="button"
-          className="ghost"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          {t("common.cancel")}
-        </button>
-        <button
-          type="button"
-          className={danger ? "danger-solid" : "prism-primary"}
-          disabled={busy}
-          onClick={onConfirm}
-        >
-          {confirmLabel ?? t("common.confirm")}
-        </button>
-      </div>
-    </dialog>
+      {error && <p className="tool-inline-error" role="alert">{error}</p>}
+    </Dialog>
   );
 }

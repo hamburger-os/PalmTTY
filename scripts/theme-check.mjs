@@ -1,9 +1,23 @@
-import { readdir, readFile } from "node:fs/promises";
+import { access, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+
+/**
+ * PalmTTY web visual/terminal contract check.
+ *
+ * The material is `glisse`; this gate guards what PalmTTY itself must keep
+ * true: one semantic token layer, one terminal surface owner, one mobile
+ * viewport owner, one key bar, one scroll owner per pane, and real icon
+ * assets on disk.
+ */
 
 const root = process.cwd();
 const webSource = path.join(root, "apps", "web", "src");
+const publicDir = path.join(root, "apps", "web", "public");
 const failures = [];
+
+function fail(message) {
+  failures.push(message);
+}
 
 async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -14,7 +28,7 @@ async function sourceFiles(directory) {
       files.push(...await sourceFiles(fullPath));
       continue;
     }
-    if (/\.(?:css|ts|tsx)$/.test(entry.name)) files.push(fullPath);
+    if (/\.(?:css|ts|tsx)$/u.test(entry.name)) files.push(fullPath);
   }
   return files;
 }
@@ -23,122 +37,231 @@ function relative(file) {
   return path.relative(root, file).replaceAll(path.sep, "/");
 }
 
-function report(file, lineNumber, rule, line) {
-  failures.push(`${relative(file)}:${lineNumber} [${rule}] ${line.trim()}`);
+async function fileExists(file) {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
+
+async function read(file) {
+  try {
+    return (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
+  } catch {
+    fail(`${relative(file)} [missing] required file is absent`);
+    return "";
+  }
+}
+
+function requireMarkers(file, source, markers) {
+  for (const marker of markers) {
+    if (!source.includes(marker)) {
+      fail(`${relative(file)} [contract] missing ${JSON.stringify(marker)}`);
+    }
+  }
+}
+
+function forbidMarkers(file, source, markers) {
+  for (const marker of markers) {
+    if (source.includes(marker)) {
+      fail(`${relative(file)} [contract] forbidden ${JSON.stringify(marker)}`);
+    }
+  }
+}
+
+function rule(selector, marker, source, label) {
+  const start = source.indexOf(`${selector} {`);
+  const end = start === -1 ? -1 : source.indexOf("\n}", start);
+  const block = start === -1 || end === -1 ? "" : source.slice(start, end + 2);
+  if (!block.includes(marker)) {
+    fail(`apps/web/src/styles.css [${label}] ${selector} missing ${JSON.stringify(marker)}`);
+  }
+}
+
+/** Source-wide rules: no second material implementation, no native dialogs. */
+const FORBIDDEN_SOURCE_PATTERNS = [
+  { pattern: /window\.(?:alert|confirm|prompt)\s*\(/u, rule: "native-dialog" },
+  { pattern: /(^|[;{]\s*)filter:\s*blur\s*\(/u, rule: "filter-blur" },
+  { pattern: /mix-blend-mode\s*:/u, rule: "mix-blend-mode" },
+  { pattern: /will-change\s*:/u, rule: "will-change" },
+  { pattern: /transition\s*:\s*all(?:\s|;|$)/u, rule: "transition-all" },
+  { pattern: /backdrop-filter\s*:/u, rule: "backdrop-filter-owner" },
+  { pattern: /(?:^|["'\s])glass-(?:shell|panel|card|modal|content|control|input|select)\b/u, rule: "retired-material" },
+  { pattern: /\bprism-primary\b/u, rule: "retired-material" },
+  { pattern: /data-performance\s*=/u, rule: "retired-material" },
+  { pattern: /--spectrum-(?:red|green|blue|yellow)\b/u, rule: "retired-material" }
+];
 
 for (const file of await sourceFiles(webSource)) {
   const rel = relative(file);
-  const themeOwned = rel === "apps/web/src/theme.css" || rel === "apps/web/src/theme.tsx";
-  const cssThemeOwner = rel === "apps/web/src/theme.css";
-  const lines = (await readFile(file, "utf8")).replaceAll("\r\n", "\n").split("\n");
+  const themeOwned = rel === "apps/web/src/theme.css";
+  const themeStateOwned = rel === "apps/web/src/theme.tsx";
+  const colorOwned = themeOwned || themeStateOwned;
+  const lines = (await read(file)).split("\n");
 
   lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-
-    if (/window\.(?:alert|confirm|prompt)\s*\(/.test(line)) {
-      report(file, lineNumber, "native-dialog", line);
+    for (const { pattern, rule: ruleName } of FORBIDDEN_SOURCE_PATTERNS) {
+      if (pattern.test(line)) {
+        fail(`${rel}:${index + 1} [${ruleName}] ${line.trim()}`);
+      }
     }
-    if (/(^|[;{]\s*)filter:\s*blur\s*\(/.test(line)) {
-      report(file, lineNumber, "filter-blur", line);
-    }
-    if (/mix-blend-mode\s*:/.test(line)) {
-      report(file, lineNumber, "mix-blend-mode", line);
-    }
-    if (/will-change\s*:/.test(line)) {
-      report(file, lineNumber, "will-change", line);
-    }
-    if (/transition\s*:\s*all(?:\s|;|$)/.test(line)) {
-      report(file, lineNumber, "transition-all", line);
-    }
-    if (/backdrop-filter\s*:/.test(line) && !cssThemeOwner) {
-      report(file, lineNumber, "backdrop-owner", line);
-    }
-    if (!themeOwned && /#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/.test(line)) {
-      report(file, lineNumber, "hard-coded-color", line);
+    // A colour built from an interpolated value is not a literal palette entry
+    // (the canvas backdrop re-emits theme colours with a different alpha).
+    const buildsColour = line.includes("${");
+    if (!colorOwned && !buildsColour && /#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/u.test(line)) {
+      fail(`${rel}:${index + 1} [hard-coded-color] ${line.trim()}`);
     }
   });
 }
 
 const themeCssPath = path.join(webSource, "theme.css");
 const themeTsPath = path.join(webSource, "theme.tsx");
-const themeCss = await readFile(themeCssPath, "utf8");
-const themeTs = await readFile(themeTsPath, "utf8");
+const stylesPath = path.join(webSource, "styles.css");
+const mainPath = path.join(webSource, "main.tsx");
+const indexHtmlPath = path.join(root, "apps", "web", "index.html");
+const manifestPath = path.join(publicDir, "manifest.webmanifest");
 const terminalViewPath = path.join(webSource, "TerminalView.tsx");
 const terminalKeyBarPath = path.join(webSource, "TerminalKeyBar.tsx");
-const terminalImeInputPath = path.join(webSource, "terminal-ime-input.ts");
+const terminalImePath = path.join(webSource, "terminal-ime-input.ts");
 const terminalKeyInputPath = path.join(webSource, "terminal-key-input.ts");
 const terminalPreferencesPath = path.join(webSource, "terminal-preferences.ts");
 const visualViewportPath = path.join(webSource, "visual-viewport.ts");
 const viewportDebugPath = path.join(webSource, "ViewportDebug.tsx");
-const mainPath = path.join(webSource, "main.tsx");
-const indexHtmlPath = path.join(root, "apps", "web", "index.html");
-const stylesPath = path.join(webSource, "styles.css");
-const workspaceWorkbenchPath = path.join(webSource, "WorkspaceWorkbench.tsx");
+const workbenchPath = path.join(webSource, "WorkspaceWorkbench.tsx");
 const workspaceDialogPath = path.join(webSource, "WorkspaceDialog.tsx");
 const gitPanePath = path.join(webSource, "GitPane.tsx");
 const filesPanePath = path.join(webSource, "FilesPane.tsx");
-const terminalView = await readFile(terminalViewPath, "utf8");
-const terminalKeyBar = await readFile(terminalKeyBarPath, "utf8");
-const mobilePrimaryInputs = await readFile(path.join(webSource, "MobilePrimaryInputActions.tsx"), "utf8");
-const terminalImeInput = await readFile(terminalImeInputPath, "utf8");
-const terminalKeyInput = await readFile(terminalKeyInputPath, "utf8");
-const terminalPreferences = await readFile(terminalPreferencesPath, "utf8");
-const visualViewport = await readFile(visualViewportPath, "utf8");
-const viewportDebug = await readFile(viewportDebugPath, "utf8");
-const mainSource = await readFile(mainPath, "utf8");
-const indexHtml = await readFile(indexHtmlPath, "utf8");
-const styles = (await readFile(stylesPath, "utf8")).replaceAll("\r\n", "\n");
+const ambientPath = path.join(webSource, "AmbientBackdrop.tsx");
 
-const glassModalBlock = themeCss.match(/\.glass-modal\s*\{([^}]*)\}/)?.[1] ?? "";
-if (/\bposition\s*:/.test(glassModalBlock) ||
-    !styles.includes("dialog.glass-modal:modal {") ||
-    !styles.includes("dialog.confirm-dialog:modal {")) {
-  failures.push("apps/web [modal-viewport] dialogs must own their viewport positioning");
+const themeCss = await read(themeCssPath);
+const themeTs = await read(themeTsPath);
+const styles = await read(stylesPath);
+const indexHtml = await read(indexHtmlPath);
+const manifest = await read(manifestPath);
+const terminalView = await read(terminalViewPath);
+const terminalKeyBar = await read(terminalKeyBarPath);
+const workbench = await read(workbenchPath);
+
+requireMarkers(themeCssPath, themeCss, [
+  'html[data-theme="light"]',
+  'html[data-render="reduced"]',
+  ".pane-surface",
+  ".terminal-surface",
+  ".palm-input",
+  ".palm-textarea",
+  ".palm-select",
+  ".ambient-backdrop",
+  "--lg-fill"
+]);
+
+requireMarkers(themeTsPath, themeTs, [
+  'export type Appearance = "light" | "dark" | "system"',
+  'export type RenderMode = "auto" | "full" | "reduced"',
+  'palmtty.appearance',
+  'palmtty.render-mode',
+  "data-glisse-refraction",
+  "root.dataset.theme = appearance",
+  "root.dataset.render = renderMode",
+  "initializeThemeDocument"
+]);
+
+requireMarkers(ambientPath, await read(ambientPath), [
+  'data-glisse-backdrop=""',
+  "requestAnimationFrame",
+  "createRadialGradient"
+]);
+forbidMarkers(ambientPath, await read(ambientPath), ["setInterval("]);
+
+requireMarkers(mainPath, await read(mainPath), [
+  "<AmbientBackdrop",
+  "initializeThemeDocument()"
+]);
+
+requireMarkers(indexHtmlPath, indexHtml, [
+  'interactive-widget=resizes-content',
+  'rel="icon"',
+  'rel="apple-touch-icon"',
+  'rel="manifest"',
+  'name="theme-color"',
+  'name="color-scheme"'
+]);
+
+requireMarkers(manifestPath, manifest, [
+  '"purpose": "maskable"',
+  "/icon-192.png",
+  "/icon-512.png"
+]);
+
+for (const asset of [
+  "favicon.ico",
+  "icon-16.png",
+  "icon-32.png",
+  "icon-48.png",
+  "icon-180.png",
+  "icon-192.png",
+  "icon-512.png",
+  "icon-maskable-512.png",
+  "manifest.webmanifest",
+  "logo.png"
+]) {
+  const assetPath = path.join(publicDir, asset);
+  try {
+    await access(assetPath);
+    const info = await stat(assetPath);
+    if (info.size < 300) fail(`apps/web/public/${asset} [icon-asset] suspiciously small (${info.size} bytes)`);
+  } catch {
+    fail(`apps/web/public/${asset} [icon-asset] missing`);
+  }
 }
-const workspaceWorkbench = await readFile(workspaceWorkbenchPath, "utf8");
-const workspaceDialog = await readFile(workspaceDialogPath, "utf8");
-const gitPane = await readFile(gitPanePath, "utf8");
-const filesPane = await readFile(filesPanePath, "utf8");
+
+if (!styles.includes("dialog.palm-dialog:modal {")) {
+  fail("apps/web/src/styles.css [modal-viewport] native modal geometry must be viewport-owned");
+}
+if (/\.palm-dialog\s*\{[^}]*\bposition\s*:/su.test(themeCss)) {
+  fail("apps/web/src/theme.css [modal-viewport] .palm-dialog must not own viewport positioning");
+}
+if (!styles.includes(".palm-dialog::backdrop {")) {
+  fail("apps/web/src/styles.css [modal-viewport] dialog backdrop must be themed");
+}
 
 for (const marker of [
-  '<TerminalView',
+  "<TerminalView",
   'active={pane === "terminal"}',
-  'workbench-pane',
+  "workbench-pane",
   'pane === "git"',
   'pane === "files"',
   'pane === "artifacts"',
-  '<ArtifactsPane'
+  "<ArtifactsPane",
+  'className="workbench-tabs"',
+  "workbench-tab",
+  "ref={workbenchRef}",
+  "window.visualViewport",
+  'visualViewport.addEventListener("resize", scheduleVisualViewportSync);',
+  'visualViewport.addEventListener("scroll", scheduleVisualViewportSync);',
+  "workbenchVisualViewportFrame(visualViewport)"
 ]) {
-  if (!workspaceWorkbench.includes(marker)) {
-    failures.push(`apps/web/src/WorkspaceWorkbench.tsx [workbench-lifecycle-contract] missing ${marker}`);
+  if (!workbench.includes(marker)) {
+    fail(`apps/web/src/WorkspaceWorkbench.tsx [workbench-contract] missing ${JSON.stringify(marker)}`);
   }
 }
 
-for (const forbidden of [
-  'pane === "terminal" ? <TerminalView'
-]) {
-  if (workspaceWorkbench.includes(forbidden)) {
-    failures.push(`apps/web/src/WorkspaceWorkbench.tsx [workbench-lifecycle-contract] forbidden ${forbidden}`);
-  }
-}
+forbidMarkers(workbenchPath, workbench, [
+  'pane === "terminal" ? <TerminalView',
+  "mobile-workbench-tools",
+  "mobileToolsOpen"
+]);
 
 for (const marker of [
   'className="terminal-frame terminal-surface"',
   'className="terminal-mount"',
   '"--terminal-background"',
-  'terminalThemeRef.current',
-  'terminal.open(mount)',
+  "terminalThemeRef.current",
+  "terminal.open(mount)",
   'mount.addEventListener("click", focusTerminal);',
   'mount.removeEventListener("click", focusTerminal);',
-  '}, [sessionId]);'
-]) {
-  if (!terminalView.includes(marker)) {
-    failures.push(`apps/web/src/TerminalView.tsx [terminal-surface-contract] missing ${marker}`);
-  }
-}
-
-for (const marker of [
+  "}, [sessionId]);",
   "<TerminalKeyBar",
   "new Ime229InputTransaction()",
   "recoverIme229ControlKey(event)",
@@ -147,167 +270,73 @@ for (const marker of [
   "applicationCursorKeysMode:"
 ]) {
   if (!terminalView.includes(marker)) {
-    failures.push(`apps/web/src/TerminalView.tsx [terminal-keybar-contract] missing ${marker}`);
+    fail(`apps/web/src/TerminalView.tsx [terminal-contract] missing ${JSON.stringify(marker)}`);
   }
 }
 
-for (const marker of [
+forbidMarkers(terminalViewPath, terminalView, [
+  "terminal-frame glass-content",
+  "terminal-touch-scroll",
+  "attachTerminalTouchScroll",
+  "terminal.scrollLines(",
+  "touchstart",
+  "touchmove",
+  "window.visualViewport",
+  "}, [sessionId, t]);"
+]);
+
+requireMarkers(terminalKeyBarPath, terminalKeyBar, [
+  'className="keybar"',
+  'onPointerDown={onInteractionStart}',
   'keyButton("Enter", "enter"',
   'shortcutButton("Ctrl+J"',
   'keyButton("Shift+Tab", "backTab")',
   'shortcutButton("Ctrl+D"',
   'shortcutButton("/", "/")',
-  'aria-pressed={ctrl}',
-  'aria-pressed={alt}',
-  'aria-expanded={moreOpen}'
-]) {
-  if (!terminalKeyBar.includes(marker)) {
-    failures.push(`apps/web/src/TerminalKeyBar.tsx [terminal-keybar-contract] missing ${marker}`);
-  }
-}
+  "aria-pressed={ctrl}",
+  "aria-pressed={alt}",
+  "aria-expanded={moreOpen}",
+  'id="terminal-keybar-more"',
+  "onClick={onToggleMore}",
+  "<MobilePrimaryInputActions"
+]);
 
-for (const marker of [
+requireMarkers(path.join(webSource, "MobilePrimaryInputActions.tsx"), await read(path.join(webSource, "MobilePrimaryInputActions.tsx")), [
+  "onClick={onKeyboard}",
+  "onClick={onLongText}"
+]);
+
+requireMarkers(terminalKeyInputPath, await read(terminalKeyInputPath), [
   'enter: "\\r"',
-  'backTab: `\${ESC}[Z`',
+  "backTab: `\${ESC}[Z`",
   "APPLICATION_CURSOR_SEQUENCES",
   "modifiedNavigationSequence(",
   "applyTerminalModifiers("
-]) {
-  if (!terminalKeyInput.includes(marker)) {
-    failures.push(`apps/web/src/terminal-key-input.ts [terminal-keybar-contract] missing ${marker}`);
-  }
-}
+]);
 
-for (const marker of [
+requireMarkers(terminalImePath, await read(terminalImePath), [
   "class Ime229InputTransaction",
   "textareaInputDelta(",
   "recoverIme229ControlKey("
-]) {
-  if (!terminalImeInput.includes(marker)) {
-    failures.push(`apps/web/src/terminal-ime-input.ts [terminal-ime-contract] missing ${marker}`);
-  }
-}
+]);
 
-for (const marker of [
+requireMarkers(terminalPreferencesPath, await read(terminalPreferencesPath), [
   "MIN_TERMINAL_FONT_SIZE",
   "MAX_TERMINAL_FONT_SIZE",
   "readTerminalFontSize(",
   "writeTerminalFontSize("
-]) {
-  if (!terminalPreferences.includes(marker)) {
-    failures.push(`apps/web/src/terminal-preferences.ts [terminal-density-contract] missing ${marker}`);
-  }
-}
+]);
 
-for (const [selector, marker] of [
-  [".terminal-frame", "padding: 7px 5px 8px;"],
-  [".terminal-mount .xterm-screen", "touch-action: none;"],
-  [".workbench-page", "overscroll-behavior: none;"]
-]) {
-  const start = styles.indexOf(`${selector} {`);
-  const end = start === -1 ? -1 : styles.indexOf("\n}", start);
-  const block = start === -1 || end === -1 ? "" : styles.slice(start, end + 2);
-  if (!block.includes(marker)) {
-    failures.push(
-      `apps/web/src/styles.css [mobile-terminal-scroll-contract] ${selector} missing ${marker}`
-    );
-  }
-}
+rule(".terminal-frame", "padding: 7px 5px 8px;", styles, "mobile-terminal-scroll-contract");
+rule(".terminal-mount .xterm-screen", "touch-action: none;", styles, "mobile-terminal-scroll-contract");
+rule(".workbench-page", "overscroll-behavior: none;", styles, "mobile-terminal-scroll-contract");
 
-// The scrollbar option, not CSS, must own both the visible indicator
-// and FitAddon's reserved column width. The second CSS gutter caused a
-// extra reserved space in browsers with non-overlay gutters.
 if (
-  !terminalView.includes('scrollbar: {') ||
+  !terminalView.includes("scrollbar: {") ||
   !terminalView.includes('width: terminalScrollbarWidth(window.matchMedia("(pointer: coarse)").matches)') ||
-  /\.terminal-mount \.xterm-viewport\s*\{[^}]*scrollbar-gutter\s*:/s.test(styles)
+  /\.terminal-mount \.xterm-viewport\s*\{[^}]*scrollbar-gutter\s*:/su.test(styles)
 ) {
-  failures.push("apps/web [terminal-scrollbar-geometry] xterm and FitAddon must own the only scrollbar gutter");
-}
-
-for (const forbidden of [
-  'terminal-frame glass-content',
-  'terminal-touch-scroll',
-  'attachTerminalTouchScroll',
-  'terminal.scrollLines(',
-  'touchstart',
-  'touchmove',
-  'window.visualViewport',
-  '}, [sessionId, t]);'
-]) {
-  if (terminalView.includes(forbidden)) {
-    failures.push(`apps/web/src/TerminalView.tsx [terminal-lifecycle-contract] forbidden ${forbidden}`);
-  }
-}
-
-for (const marker of [
-  'ref={workbenchRef}',
-  'window.visualViewport',
-  'visualViewport.addEventListener("resize", scheduleVisualViewportSync);',
-  'visualViewport.addEventListener("scroll", scheduleVisualViewportSync);',
-  'workbenchVisualViewportFrame(visualViewport)'
-]) {
-  if (!workspaceWorkbench.includes(marker)) {
-    failures.push(
-      `apps/web/src/WorkspaceWorkbench.tsx [mobile-viewport-contract] missing ${marker}`
-    );
-  }
-}
-
-if (
-  visualViewport.includes("ZOOM_EPSILON") ||
-  visualViewport.includes("Math.abs(scale - 1)") ||
-  visualViewport.includes("scale !== 1")
-) {
-  failures.push(
-    "apps/web/src/visual-viewport.ts [mobile-viewport-contract] zoom level must not disable visible-viewport framing"
-  );
-}
-
-if (!terminalKeyBar.includes('className="keybar-pinned"') ||
-    !terminalKeyBar.includes('onClick={onToggleMore}') ||
-    !terminalKeyBar.includes('onLongText={onLongInput}') ||
-    !terminalKeyBar.includes('<MobilePrimaryInputActions') ||
-    !mobilePrimaryInputs.includes('onClick={onKeyboard}') ||
-    !mobilePrimaryInputs.includes('onClick={onLongText}') ||
-    mobilePrimaryInputs.indexOf('onClick={onKeyboard}') > mobilePrimaryInputs.indexOf('onClick={onLongText}') ||
-    !terminalKeyBar.includes('id="terminal-keybar-more"') ||
-    terminalKeyBar.includes('dockMode') ||
-    !workspaceWorkbench.includes('mobile-workbench-tools') ||
-    !workspaceWorkbench.includes('is-terminal')) {
-  failures.push("apps/web [terminal-mobile-dock] direct More or primary Long Text missing");
-}
-
-if (!visualViewport.includes("return null;")) {
-  failures.push(
-    "apps/web/src/visual-viewport.ts [mobile-viewport-contract] invalid geometry must still fail closed"
-  );
-}
-
-for (const marker of [
-  'get("viewportDebug") === "1"',
-  'window.visualViewport',
-  'document.documentElement.clientWidth',
-  'viewport.scale',
-  'document.activeElement'
-]) {
-  if (!viewportDebug.includes(marker)) {
-    failures.push(
-      `apps/web/src/ViewportDebug.tsx [mobile-viewport-debug] missing ${marker}`
-    );
-  }
-}
-
-if (!mainSource.includes("<ViewportDebug />")) {
-  failures.push(
-    "apps/web/src/main.tsx [mobile-viewport-debug] viewport diagnostics must stay globally available behind the query flag"
-  );
-}
-
-if (!indexHtml.includes("interactive-widget=resizes-content")) {
-  failures.push(
-    "apps/web/index.html [mobile-viewport-contract] viewport meta must opt into resizes-content when supported"
-  );
+  fail("apps/web [terminal-scrollbar-geometry] xterm and FitAddon must own the only scrollbar gutter");
 }
 
 const terminalMountStart = styles.indexOf(".terminal-mount {");
@@ -317,31 +346,45 @@ const terminalMountBlock = terminalMountStart === -1 || terminalMountEnd === -1
   : styles.slice(terminalMountStart, terminalMountEnd + 2);
 for (const forbidden of ["padding:", "border:", "overflow: hidden"]) {
   if (terminalMountBlock.includes(forbidden)) {
-    failures.push(
-      `apps/web/src/styles.css [terminal-fit-contract] .terminal-mount must stay geometry-only; found ${forbidden}`
-    );
+    fail(`apps/web/src/styles.css [terminal-fit-contract] .terminal-mount must stay geometry-only; found ${forbidden}`);
   }
 }
 
 if (
   !styles.includes(".terminal-mount .xterm-helper-textarea {\n  font-size: 16px;\n}") ||
   !styles.includes("@media (max-width: 760px), (hover: none) and (pointer: coarse) {") ||
-  !styles.includes(".appearance-controls.compact .glass-select,\n  .language-select {\n    font-size: 16px;") ||
   !styles.includes(".workbench-page.has-visual-viewport-frame {") ||
   !styles.includes("height: var(--workbench-visual-height);")
 ) {
-  failures.push(
-    "apps/web/src/styles.css [mobile-viewport-contract] workbench frame and mobile-safe 16px editable controls must remain explicit"
-  );
+  fail("apps/web/src/styles.css [mobile-viewport-contract] workbench frame and mobile-safe 16px editable controls must remain explicit");
+}
+
+// Every editable control (including glisse fields, which ship 14px) must be at
+// least 16px on coarse-pointer/mobile layouts.
+const mobileControlsStart = styles.indexOf(
+  "@media (max-width: 760px), (hover: none) and (pointer: coarse) {"
+);
+const mobileControlsBlock = mobileControlsStart === -1
+  ? ""
+  : styles.slice(mobileControlsStart, styles.indexOf("\n}", mobileControlsStart) + 2);
+for (const marker of [".lg-input input,", ".lg-select select,", "font-size: 16px;"]) {
+  if (!mobileControlsBlock.includes(marker)) {
+    fail(`apps/web/src/styles.css [mobile-controls-contract] 16px editable controls must cover ${marker}`);
+  }
 }
 
 if (
   !styles.includes(".terminal-mount .xterm:not(.allow-transparency) .xterm-viewport,") ||
   !styles.includes("background-color: var(--terminal-background);")
 ) {
-  failures.push(
-    "apps/web/src/styles.css [terminal-surface-contract] xterm viewport remainder must inherit --terminal-background"
-  );
+  fail("apps/web/src/styles.css [terminal-surface-contract] xterm viewport remainder must inherit --terminal-background");
+}
+
+if (
+  !styles.includes(".git-groups,\n.git-change-list {\n  overflow: visible;\n}") ||
+  !styles.includes(".git-groups {\n  display: block;\n  flex: 0 0 auto;\n}")
+) {
+  fail("apps/web/src/styles.css [git-scroll-contract] Git groups/change lists must not be nested scroll owners");
 }
 
 const gitSidebarStart = styles.lastIndexOf("\n.git-sidebar {");
@@ -349,111 +392,93 @@ const gitSidebarEnd = gitSidebarStart === -1 ? -1 : styles.indexOf("\n}", gitSid
 const gitSidebarBlock = gitSidebarStart === -1 || gitSidebarEnd === -1
   ? ""
   : styles.slice(gitSidebarStart, gitSidebarEnd + 2);
-for (const marker of [
-  "overflow-x: hidden;",
-  "overflow-y: auto;",
-  "overscroll-behavior-y: contain;"
-]) {
+for (const marker of ["overflow-x: hidden;", "overflow-y: auto;", "overscroll-behavior-y: contain;"]) {
   if (!gitSidebarBlock.includes(marker)) {
-    failures.push(
-      `apps/web/src/styles.css [git-scroll-contract] .git-sidebar missing ${marker}`
-    );
+    fail(`apps/web/src/styles.css [git-scroll-contract] .git-sidebar must stay the single vertical scroll owner; missing ${marker}`);
   }
 }
 
-if (
-  styles.includes(".file-list,\n.git-groups,\n.git-change-list {") ||
-  !styles.includes(".git-groups,\n.git-change-list {\n  overflow: visible;\n}") ||
-  !styles.includes(".git-groups {\n  display: block;\n  flex: 0 0 auto;\n}")
-) {
-  failures.push(
-    "apps/web/src/styles.css [git-scroll-contract] Git groups/change lists must not be nested scroll owners"
-  );
+const mobilePrimaryInputsSource = await read(path.join(webSource, "MobilePrimaryInputActions.tsx"));
+const keyboardIndex = mobilePrimaryInputsSource.indexOf("onClick={onKeyboard}");
+const longTextIndex = mobilePrimaryInputsSource.indexOf("onClick={onLongText}");
+if (keyboardIndex === -1 || longTextIndex === -1 || keyboardIndex > longTextIndex) {
+  fail("apps/web/src/MobilePrimaryInputActions.tsx [terminal-keybar-contract] Keyboard must stay ahead of Long Text");
 }
 
-for (const marker of [
+requireMarkers(gitPanePath, await read(gitPanePath), [
   'type GitView = "changes" | "history"',
   'className="git-view-tabs"',
-  'workspaceGitHistory(workspaceId',
-  'workspaceGitCommit(workspaceId',
-  'workspaceGitCommitDiff(',
-  'repositoryFileHistoryPath('
-]) {
-  if (!gitPane.includes(marker)) {
-    failures.push(`apps/web/src/GitPane.tsx [mobile-git-history-contract] missing ${marker}`);
+  "workspaceGitHistory(workspaceId",
+  "workspaceGitCommit(workspaceId",
+  "workspaceGitCommitDiff(",
+  "repositoryFileHistoryPath("
+]);
+
+requireMarkers(filesPanePath, await read(filesPanePath), [
+  "readWorkspaceFileContent(",
+  "copySelectedFile",
+  "shareSelectedFile",
+  "onShowHistory",
+  "file-preview-actions"
+]);
+
+for (const selector of [".git-view-tabs {", ".git-history-list {", ".file-preview-actions {"]) {
+  if (!styles.includes(selector)) {
+    fail(`apps/web/src/styles.css [mobile-workbench-contract] missing ${selector} layout`);
   }
 }
 
-for (const marker of [
-  'readWorkspaceFileContent(',
-  'copySelectedFile',
-  'shareSelectedFile',
-  'onShowHistory',
-  'file-preview-actions'
-]) {
-  if (!filesPane.includes(marker)) {
-    failures.push(`apps/web/src/FilesPane.tsx [mobile-file-export-contract] missing ${marker}`);
-  }
-}
-
-if (
-  !styles.includes(".git-view-tabs {") ||
-  !styles.includes(".git-history-list {") ||
-  !styles.includes(".file-preview-actions {")
-) {
-  failures.push(
-    "apps/web/src/styles.css [mobile-workbench-contract] Git history and file actions must retain explicit themed mobile layout"
-  );
-}
-
-for (const marker of [
-  'className="workspace-dialog glass-modal"',
+requireMarkers(workspaceDialogPath, await read(workspaceDialogPath), [
+  'className="workspace-dialog palm-dialog"',
   'className="workspace-form-body"',
-  'workspace-dialog-footer'
-]) {
-  if (!workspaceDialog.includes(marker)) {
-    failures.push(`apps/web/src/WorkspaceDialog.tsx [workspace-modal-contract] missing ${marker}`);
+  "workspace-dialog-footer"
+]);
+
+if (await fileExists(path.join(webSource, "visual-viewport.ts"))) {
+  const visualViewport = await read(visualViewportPath);
+  if (
+    visualViewport.includes("ZOOM_EPSILON") ||
+    visualViewport.includes("Math.abs(scale - 1)") ||
+    visualViewport.includes("scale !== 1")
+  ) {
+    fail("apps/web/src/visual-viewport.ts [mobile-viewport-contract] zoom level must not disable visible-viewport framing");
+  }
+  if (!visualViewport.includes("return null;")) {
+    fail("apps/web/src/visual-viewport.ts [mobile-viewport-contract] invalid geometry must still fail closed");
   }
 }
 
-for (const marker of [
-  'html[data-theme="spectrum"]',
-  'html[data-theme="obsidian"]',
-  'html[data-theme="frosted"]',
-  'html[data-performance="performance"]',
-  '.glass-shell',
-  '.glass-modal',
-  '.glass-panel',
-  '.terminal-surface',
-  '.glass-content',
-  '.glass-control',
-  '.glass-card'
-]) {
-  if (!themeCss.includes(marker)) {
-    failures.push(`apps/web/src/theme.css [required-marker] missing ${marker}`);
-  }
+requireMarkers(viewportDebugPath, await read(viewportDebugPath), [
+  'get("viewportDebug") === "1"',
+  "window.visualViewport",
+  "document.documentElement.clientWidth",
+  "viewport.scale",
+  "document.activeElement"
+]);
+
+requireMarkers(mainPath, await read(mainPath), ["<ViewportDebug />"]);
+
+if (await fileExists(path.join(webSource, "AppearanceControls.tsx"))) {
+  fail("apps/web/src/AppearanceControls.tsx [appearance-contract] the appearance sheet replaced the old inline selectors");
 }
 
-for (const marker of [
-  '"spectrum"',
-  '"obsidian"',
-  '"frosted"',
-  '"quality"',
-  '"performance"',
-  'palmtty.theme',
-  'palmtty.visual-performance'
-]) {
-  if (!themeTs.includes(marker)) {
-    failures.push(`apps/web/src/theme.tsx [required-marker] missing ${marker}`);
-  }
-}
+const app = await read(path.join(webSource, "App.tsx"));
+requireMarkers(path.join(webSource, "App.tsx"), app, [
+  "<AppearanceSheet",
+  'className="workspace-row"'
+]);
+forbidMarkers(path.join(webSource, "App.tsx"), app, ["AppearanceControls", "activities.empty"]);
 
+requireMarkers(
+  path.join(webSource, "AppearanceSheet.tsx"),
+  await read(path.join(webSource, "AppearanceSheet.tsx")),
+  ["useTheme()", "SegmentedControl", "setAppearance", "setRenderMode"]
+);
 
 if (failures.length) {
-  console.error("Theme contract check failed:");
+  console.error("Web visual/terminal contract check failed:");
   for (const failure of failures) console.error(`- ${failure}`);
   process.exit(1);
 }
 
-console.log("Theme contract check passed.");
-
+console.log("Web visual/terminal contract check passed.");

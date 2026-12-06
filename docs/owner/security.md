@@ -10,16 +10,19 @@ PalmTTY 提供的是开发电脑 Shell，而不是普通网页功能。安全失
 
 ## 浏览器认证
 
-- 启动 secret 从环境变量读取，默认 PALMTTY_ACCESS_TOKEN；
+- 启动 secret 从环境变量读取，默认 PALMTTY_ACCESS_TOKEN；启用认证时的长度下限为 10 个字符，该数字来自单一常量并同时用于校验与错误信息，不能用它替代“实际部署使用长随机 secret”的要求；
 - 浏览器只通过 POST body 提交，不放 URL；
 - Agent 只保存摘要用于比较；
-- 登录成功后生成随机内存 Session；
+- 登录成功生成 32 字节随机 Session id；Cookie 携带原始随机值，Agent 内存与持久化文件只保存该 id 的 SHA-256 摘要；
+- 登录 Session 持久化到当前用户数据目录（与 Workspace store 相同的用户数据目录，不是会被注销清空的 runtime 目录）的 `sessions-v1.json`：版本化严格解析、临时文件 + rename 原子写入、Unix 0600；文件只含 Session id 摘要、创建/过期时间，以及由配置 token 摘要派生的 fingerprint，不含 token 或原始 Session id；
+- 加载时 fingerprint 与当前配置 token 不一致就丢弃全部持久化 Session，因此 token 轮换会注销所有已记住的设备；文件缺失、损坏、超过约 1 MiB 或解析后条目超过 `maxLoginSessions * 4` 时按空集合启动，不阻塞 Agent 启动；
 - Cookie 使用 HttpOnly、SameSite=Strict，正常非 loopback 部署要求 Secure；
-- 登录 Session 有绝对过期和数量上限；
-- 已建立 terminal WebSocket 到期后也会被主动关闭；
+- 登录 Session 有空闲过期（默认 30 天，`auth.sessionTtlMinutes`）、**绝对上限**（同 TTL 的 3 倍，`LOGIN_SESSION_MAX_LIFETIME_MULTIPLIER`）和数量上限（默认 32，`maxLoginSessions`，最旧优先 FIFO 淘汰）；成功认证的请求在剩余时间不足 TTL 一半时滑动续期，但 `expiresAt` 永不超过 `createdAt + 上限`，因此被盗 Cookie 无法无限自我续期；续期写盘按 60 秒 debounce 合并，创建与注销立即写盘，持久化写入串行化以避免并发请求交错写入；浏览器 Cookie 的 `maxAge` 按绝对上限下发，否则服务端滑动续期对浏览器不可见；
+- 注销只撤销当前 Session 并立即持久化；绝对过期仍会移除 Session；
+- 已建立 terminal WebSocket 到期后也会被主动关闭（1008）；
 - Origin 与认证始终是独立控制；开发 LAN Vite 也必须同时通过登录认证与动态生成的精确 Origin，不能因为流量由本机 Vite 反代就重写/伪造 Origin 绕过校验。
 
-登录 Session 不持久化，所以 Agent 重启后需要重新登录。
+登录 Session 可跨 Agent 重启继续使用：Agent 重新启动后会加载摘要持久化文件，因此浏览器无需重新登录即可重新附着仍存活的终端。该持久化只覆盖登录凭证摘要，不改变“Agent 重启不等于 OS 重启”的终端持久化边界。
 
 ## Agent↔Worker 本地 IPC
 
@@ -71,7 +74,7 @@ PalmTTY 不按持久化 PID 直接 kill 进程。PID 会复用，stale record �
 
 ## 资源限制
 
-- 登录、创建 Session、Session lifecycle mutation、目录浏览、终端 Profile 发现、Workspace Files 预览/完整文件导出与 Git 读取、Session attachment 读取/上传/删除、Git mutation 与 Git remote 分别限流；
+- 登录、创建 Session、Session lifecycle mutation、目录浏览、终端 Profile 发现、Workspace Files 预览/完整文件导出与 Git 读取、Session attachment 读取/上传/删除、Git mutation 与 Git remote 分别限流；登录限流**只把失败次数计入预算**（先校验凭据，失败才记账，成功即清零），因此正确令牌不会被此前的手误惩罚：5 次失败/60 秒/源地址，超限返回 429 并在响应体与 `Retry-After` 头给出剩余等待秒数；
 - Session 数量有上限，并发创建也计入上限；
 - browser WebSocket 消息和终端尺寸有上限；
 - replay、scrollback、IPC frame、IPC backlog、browser backpressure 均有限制；

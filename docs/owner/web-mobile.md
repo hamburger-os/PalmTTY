@@ -8,7 +8,9 @@
 
 首页提供：
 
-- Workspace 列表与数量；
+- 单一 Workspace 列表（数量显示在标题旁），不再有独立的 Workspaces / Activities 两段结构；
+- 每个 Workspace 一行：状态点、名称、运行时摘要，以及主操作（有 live 会话时“恢复会话”，否则“新建会话”）、编辑按钮、存在 live 会话时额外常驻的“＋新建会话”按钮，以及存在 live 会话时的终止按钮；`＋` 让同一 Workspace 可以再开一个独立终端（多个 live 会话会同时列在该行下方，并在工作台标题的会话切换 Sheet 中可切换）；名称区域本身是真实 `<button>`；
+- 运行中/已退出的会话作为紧凑行嵌在所属 Workspace 下方，分别提供终止或清除；会话状态、连接数或退出码显式显示；
 - 在网页端创建、编辑、删除持久化 Workspace；
 - “新建工作区”不等待可选运行环境探测即可打开；Host 始终可配置，WSL 选项在能力探测完成后按结果显示；
 - Workspace 对话框由 React 状态控制开关，原生 `dialog` 的激活逻辑可重复执行，兼容开发环境 StrictMode；
@@ -16,37 +18,41 @@
 - Terminal 设置页只显示一个“终端环境”选择器：已知 Host Shell 与已注册 WSL 发行版作为一级 Profile；Host/WSL 内部 runtime、显式 shell/argv 只在“自定义”高级路径展开；Terminal startup command 也归入此页；
 - 环境变量使用每行一个 `NAME=value` 的结构化编辑，适合代理等必须在 Shell 启动前存在的变量；为兼容从 PowerShell/文档复制的写法，最外层成对单引号/双引号会在保存时去除，不成对引号直接报错；它们持久化在 Workspace 中，不是密钥存储；
 - 启动命令改为多行输入，并提供常用终端 Agent 快捷项，目前包括 Codex、Claude Code、Antigravity、Gemini CLI、OpenCode、Aider，点击只填写命令，不负责安装工具；
-- Activity 状态和连接数保持显式；运行/终止中的 Activity 显示连接状态，已退出 Activity 显示退出码（如果可用）；
 - 会话动作按生命周期分离：运行中的会话显示“终止”，已退出/失败会话显示“清除”；会话工作台提供经确认的“重启终端”，它会替换 PTY/Session 并重新读取最新 Workspace/宿主环境；不再使用含义模糊的红色 ×；
-- WorkspaceWorkbench 是 Activity-aware 工作台：顶栏可在同一 Workspace 的多个 live Terminal Activity 间直接切换；当前 Activity 旁仍提供 Git/Files Workspace Tool；Artifacts 只在 Terminal Activity 中出现。Git 与 Files 使用 Workspace authority，不从 PTY 当前 `cd` 猜测作用域；
+- 顶栏为粘性玻璃条，内容列最大宽度 1100px；视口 ≥900px 时 Workspace 列表排成两列；
+- 顶栏齿轮打开统一外观面板（外观、动态与折射、终端字号、语言、退出登录）；登录/连接/首页不再有内联外观或语言选择器；
 - 登录/退出；
-- 中文 / English 语言切换并在浏览器本地保存偏好。
+- 中文 / English 语言切换并在浏览器本地保存偏好（入口已并入外观面板）。
 
 ## 视觉系统
 
-当前 Web UI 使用 PalmTTY 自己的主题域，不把 TauTerm 组件或桌面布局直接搬入移动端：
+当前 Web UI 的材质由 `glisse`（MIT，实现 Apple Liquid Glass 的 React 组件库，是 `apps/web` 的运行时依赖）提供；PalmTTY 只保留一个语义层，不把 TauTerm 组件或桌面布局直接搬入移动端：
 
-- 视觉实现分为设计 token、共享透明玻璃物理、主题 veil、语义 surface 四层；
-- 提供炫彩流光（Spectrum）、黑曜石（Obsidian）、白霜（Frosted）三套主题，三者共享同一材质物理，只通过 veil 与对比度令牌形成身份；
-- 提供效果优先 / 性能优先两档。性能优先保留完整四色环境，但停止装饰动画并移除 shell backdrop sampling；
-- 系统请求 reduced motion 时停止装饰动画，并在外观控制中显示状态；
-- 大面积终端/面板不使用实时 backdrop blur；只有小面积 shell surface 在效果优先模式允许有限采样；
-- Workspace/确认框使用专用 modal surface，通过更强 veil 和遮罩保证可读性，不依赖大面积 backdrop blur；
-- 终端 viewport 使用独立 terminal surface，宿主 gutter 与 xterm canvas 复用同一个主题背景值，不再在 xterm 下叠加通用 glass-content；
-- xterm 调色板属于主题层，主题变化只原位更新 xterm options，不重建终端、不重连 WebSocket，也不触碰 Worker/recovery 状态；语言等展示状态同样不进入终端 transport 生命周期；
-- 主题与性能档仅保存在浏览器本地，属于展示偏好，不进入 Agent 配置、Workspace 或 Session 权限模型；
-- 主题规范唯一来源为 `.agents/skills/palmtty-theme/SKILL.md`，审查流程为 `.agents/skills/palmtty-theme-review/SKILL.md`；本文不复制颜色/材质参数。
+- glisse 拥有材质与外壳组件：`Glass`、`Button`、`Dialog`、`Sheet`、`Menu`、`SegmentedControl`、`Input`、`Select`、`Spinner`。玻璃的折射、边缘高光、圆角形状与选中态由库内部实现，应用不复制或改造其内部 CSS；
+- PalmTTY 拥有：`theme.css`（明/暗语义 token、扁平内容面 `.pane-surface` / `.terminal-surface`、原生字段 `.palm-input` / `.palm-textarea` / `.palm-select`、环境画布样式，以及有限的 glisse token 覆盖，如填充、玻璃浓度、模糊半径与 squircle 圆角）、`theme.tsx`（仅展示状态：外观、渲染质量、reduced-motion、文档 dataset、`theme-color`、两套 xterm 调色板）、`AmbientBackdrop.tsx`（唯一的环境画布）；
+- `styles.css` 只负责页面、面板与工作台布局几何，不定义颜色或第二套材质；业务组件只消费语义类与 glisse 组件，不持有自己的调色板；
+- 玻璃只用于外壳（chrome）：首页粘性顶栏、登录/连接卡片、首页 Workspace 行、手机快捷键栏，以及确认框、外观面板、会话切换等 glisse `Dialog`/`Sheet`。终端、Git、文件、附件、Markdown 与阅读器等阅读型内容保持扁平语义面（`.pane-surface`；终端为不透明 `.terminal-surface`）；Workspace 编辑与目录选择保留原生 `<dialog class="palm-dialog">`（视口几何由 `styles.css` 负责）并在内部使用扁平内容面，不在表单文字后叠玻璃卡片；一个区域只有一个表面 owner，不在 xterm 下叠加通用玻璃，也不把内容滚动区再包一层玻璃；
+- 外观只有 light / dark / system 三选一，没有命名主题，也没有按主题分叉的材质：`system` 跟随 `prefers-color-scheme`，在 `theme.tsx` 解析为 `data-theme="light|dark"`，同时更新 `color-scheme` 与动态 `theme-color`；
+- xterm 只有深/浅两套调色板，按解析后的外观选择；外观变化只原位更新 `terminal.options.theme`，不重建 xterm、不重连 WebSocket、不重置 `lastSeq`、不触发 snapshot/replay，也不触碰 Worker/恢复状态；
+- 浏览器偏好键为 `palmtty.appearance` 与 `palmtty.render-mode`；旧主题键被忽略，没有迁移或兼容层；
+- 渲染质量为 auto / full / reduced（界面：自动 / 完整 / 省电），解析为 full | reduced。auto 跟随系统 `prefers-reduced-motion`；reduced 在文档上设置 `data-glisse-refraction="off"`（关闭 glisse 较昂贵的背景折射）并降低模糊半径与背景装饰强度；reduced-motion 或页面隐藏时装饰动画暂停或缩短。渲染档只影响渲染成本，不改变产品身份、信息架构、终端或会话生命周期；
+- 环境背景是一个固定的 `<canvas class="ambient-backdrop" data-glisse-backdrop>`，由 `--backdrop-*` 语义 token 光栅化为中性的多光斑渐变，作为 glisse 折射的真实像素来源。它只在解析外观或视口尺寸变化时重绘一次，绝不逐帧动画、不使用 `setInterval`，也不再承载彩色品牌场或四色 ambient identity；
+- 禁止在应用中新增：`filter: blur()`、`mix-blend-mode`、`will-change`、`transition: all`、应用级 `backdrop-filter`、组件本地调色板、旧 `glass-*` / `prism-primary` / `--spectrum-*` / `data-performance` 标记，以及浏览器原生 `alert/confirm/prompt`。`scripts/theme-check.mjs`（`pnpm theme:check`）静态检查这些契约、表面 owner、真实图标资产、外观面板与终端/Fit 契约；
+- 外观、渲染档、语言与终端字号都只是浏览器本地展示偏好，不进入 Agent 配置、Workspace 或 Session 权限模型，也不作为终端 transport 生命周期的依赖；
+- 视觉规范唯一来源为 `.agents/skills/palmtty-theme/SKILL.md`，审查流程为 `.agents/skills/palmtty-theme-review/SKILL.md`；本文不复制颜色/材质参数。
 
 会话工作台提供：
 
-- “终端 / Git / 文件 / 附件”四个一级视图，终端始终是核心视图；
+- 顶栏压缩为一行（移动端约 46px，桌面不超过 52px）：返回、Workspace/会话标题、四个图标标签、连接状态点，以及一个溢出按钮；存在多个 live 会话时标题打开会话切换 Sheet。溢出内容必须是**原生 `<dialog>` 顶层 Sheet**（重启会话 / 触摸模式 / 外观设置），不能用就地展开的浮层：工作台是整屏固定层、终端 pane 绝对定位铺满，浮层在 iOS Safari 会被终端画布盖住而无法点击；
+- 终端/Git/文件/附件四个一级视图使用图标标签，可访问名称保留为 `aria-label`/`title`，终端始终是核心视图；
+- 原先永远不可见的 “Tools” 按钮及其状态已删除；手机快捷键栏仍是独立区域，保持 44px 触控目标，强调色与特殊键发送逻辑不变（浏览/交互触摸策略已移入顶栏溢出 Sheet）；从浏览态按特殊键不再拉起软键盘，只有在按键前焦点已在 xterm 内时才恢复焦点；
 - 切到 Git/文件/附件时 Terminal 组件保持 mounted，xterm、WebSocket、`lastSeq` 与重连循环不被展示状态重建；隐藏时不传播 resize，切回终端再安全 `fit`；
 - Git 视图是轻量 Source Control 工作台，并在页内提供“更改 / 历史”两个一级子视图。“更改”显式显示完整仓库作用域、分支/上游/ahead-behind、冲突、staged/unstaged/untracked；diff 使用结构化 unified diff 行渲染并支持未跟踪文件预览；支持 rename-aware 的单文件 stage/unstage、显式仓库级 stage-all/unstage-all、带 diff 快照校验的丢弃、commit、分支创建/切换、stash，以及非交互 fetch/pull/push；status 一旦被截断或解析不完整，所有写/remote 控件立即禁用。“历史”始终只读，不需要启用 Git 写权限，按需加载基于首次 HEAD snapshot 的 opaque cursor 分页；支持全仓库 history、文件级 `--follow` history、commit 元数据/changed files 与单文件 commit diff；根提交按 empty-tree 查看，普通/merge 提交统一按 first parent 作为历史审查基线，避免 merge commit 在默认 diff-tree 语义下出现空详情。Files 可直接把当前文件路径带入 History，形成“章节/文件 → 历史 → 提交 → diff”的移动端链路。进入页面、窗口重新聚焦/回到前台和可见页低频轮询都会刷新 status；Git sidebar 仍是 changes/history/tools 的唯一纵向滚动 owner，列表自身不建立第二层纵向滚动区；
 - 文件视图以持久 Workspace 根目录为边界浏览目录和文件，提供 UTF-8 文本只读预览；`.md`/`.markdown` 默认在本地按 GFM 渲染，支持「预览／源码」切换，渲染结果必须经过 HTML 净化；本地相对链接沿用 Workspace Files 接口且不允许越过根目录，外部 HTTP(S)/mailto 链接以无 referrer 的新标签打开，图片仅显示替代文字而不自动发出外部请求；Markdown 表格恢复原生表格布局，列宽至少 9rem、内容正常换行，宽表仅由独立容器横向滚动（含溢出检测、触摸提示和键盘可聚焦）；正文纵向滚动仍归文件预览区域，手机不会将宽表压成单字竖列，窄表不额外展示提示；PNG/JPEG/WebP/GIF 通过独立受保护接口按真实签名、尺寸/像素边界校验并使用稳定有界读取后直接预览，其他二进制文件只显示状态，大文本预览在 512 KiB 截断。预览与“完整文件”语义明确分离：复制完整文本、系统 Share Sheet 文件分享和下载 fallback 使用独立、同 containment 的 8 MiB 有界完整文件接口，因此不会把 512 KiB 截断预览误当成完整内容；手机预览标题优先显示 basename，把父目录作为次级信息，并可一键进入该文件 Git 历史；
 - 附件视图是 Session 范围的图片入口：手机/桌面浏览器可选择 PNG/JPEG/WebP/GIF，上传后显示尺寸/大小与大图预览，支持删除，并可把基于 Session 创建时不可变运行身份得到的 runtime 可读文件路径写入当前终端输入流。该动作只写路径文本 + 空格，不发送 Enter；附件不进入 Workspace/Git，Agent 重启时跟随仍存活 Session 恢复，旧 Session retirement 后清理；
 - xterm.js；浏览器端 xterm/fit/WebGL 插件由根目录 `terminal-stack.json` 精确锁定，当前浏览器栈使用包含上游触摸滚动修复的 xterm 6.1 beta，而 Worker 端 headless/serialize 暂时保持稳定 6.0/0.14，避免把移动端输入修复与 canonical snapshot/recovery 升级绑在一起；
 - 手机终端输入分为“浏览／交互”：触摸设备默认浏览模式。未启用鼠标跟踪时由 xterm 本地滚动普通缓冲区；启用 TUI 鼠标跟踪时，浏览模式仅向 CLI 转发经过完整校验的 SGR 滚轮事件（含合法修饰键），其余点击、移动、拖动等鼠标输入全部拦截，因此可以浏览由 Pi 等 TUI 自己管理的历史而不会误触控件。交互模式转发全部合法 SGR 鼠标事件。备用屏幕自身仍没有终端 scrollback；滚动能否显示历史取决于 TUI 是否实现滚轮导航。旧式 X10/onBinary 无法通过 UTF-8 PTY 字符串接口可靠转发，始终丢弃；NaN/不完整协议直接丢弃。两模式只改变浏览器输入权限，不创建第二套触摸物理系统；真机仍需验收；
-- 手机终端不再维护 PalmTTY 自己的逐行 touch adapter：`.xterm-screen` 只用 `touch-action: none` 阻止 Safari/浏览器把手势变成页面平移，触摸事件继续由 xterm 自己的 Gesture/Viewport 路径处理，因此 normal scrollback 使用连续像素滚动与惯性，alternate buffer、mouse tracking、滚动条也保持同一套 xterm 语义；不建立第二个 DOM 滚动层，也不增加应用级 document touch handler。终端普通 click/tap 只承担 `terminal.focus()` 的键盘激活桥接，不读取 touch delta、不拦截 swipe；手机 keybar 另提供显式“键盘”按钮作为可靠入口；在 coarse-pointer/mobile 布局上，所有可编辑 `input/textarea/select`（包括紧凑主题/性能/语言选择器、登录/Git 输入和 xterm helper textarea）统一至少 16px，避免 iOS 因聚焦小字号控件而主动放大页面；
+- 手机终端不再维护 PalmTTY 自己的逐行 touch adapter：`.xterm-screen` 只用 `touch-action: none` 阻止 Safari/浏览器把手势变成页面平移，触摸事件继续由 xterm 自己的 Gesture/Viewport 路径处理，因此 normal scrollback 使用连续像素滚动与惯性，alternate buffer、mouse tracking、滚动条也保持同一套 xterm 语义；不建立第二个 DOM 滚动层，也不增加应用级 document touch handler。终端普通 click/tap 只承担 `terminal.focus()` 的键盘激活桥接，不读取 touch delta、不拦截 swipe；手机 keybar 另提供显式“键盘”按钮作为可靠入口。**键栏发送特殊键（Enter、`/`、方向键、Ctrl 组合等）不得主动拉起软键盘**：只有键盘本来就开着、焦点已在 xterm 内时才保持焦点，从浏览态点键不再抢焦点，只有显式“键盘”按钮和无条件“长文本”入口会聚焦；在 coarse-pointer/mobile 布局上，所有可编辑 `input/textarea/select`（包括外观面板中的外观、动态与语言选择控件、登录/Git 输入和 xterm helper textarea）统一至少 16px，避免 iOS 因聚焦小字号控件而主动放大页面；
 - 自动重连状态；
 - 浏览器键盘/IME 仍以 xterm 为唯一主 owner；针对 iOS/CJK 输入法 `keyCode=229` 的已知上游缺口，只在 xterm 公开的 textarea / custom-key-handler / input API 外围增加一个窄状态机：暂存同一事务内的 `onData`，等 textarea 最终值后只提交一次差量；真实 `compositionstart` 会立即取消兜底。物理 Ctrl+字母、Ctrl+Space、Escape 只在非 composing 的 229 keydown 且有明确 `KeyboardEvent.code` 时恢复，避免 keyup 重复发送；
 - Terminal 启动命令预设包含 Pi（`pi`）、Codex、Claude Code 等通用 CLI；预设仅填充 `workspace.terminal.startupCommand`，不在浏览器执行安装/检测，不引入厂商专属终端协议。浏览器 xterm 显式开启 Kitty keyboard VT extension，通用编码器提供 Shift+Enter/Alt+Enter CSI-u 和 Ctrl+Q。终端鼠标、IME、单一输入队列及安全边界保持不变；iPhone Safari 与实际 Pi 的组合键/中文输入仍需验收。
@@ -60,7 +66,7 @@
 - WorkspaceWorkbench 是移动端可视几何的唯一 owner：无论 `visualViewport.scale` 是否为 1，整个工作台都跟随当前 VisualViewport 的 width/height/offset，因此 Safari 地址栏、双指缩放与软键盘出现/消失时 Header、终端和 keybar 仍留在真实可见区域；scale 只作为诊断值，不作为关闭布局修正的条件，PalmTTY 也不会写入、禁止或强制重置浏览器缩放；viewport meta 同时声明 `interactive-widget=resizes-content` 作为支持浏览器的渐进增强；
 - 首次连接/重连会先 `fit` 得到浏览器实际 rows/cols，并把几何尺寸随 resume 一起提交；snapshot/replay 完成前冻结再次 fit，避免把服务端按旧尺寸序列化的终端状态写进新尺寸 xterm；TerminalView 只监听 terminal mount 的 ResizeObserver，Workbench/软键盘造成的可用高度变化先改变 mount，再由同一 ResizeObserver → FitAddon 路径传播；只有实际 rows/cols 变化才向 Worker 发送 resize；
 - 恢复期间终端输入与长文本发送按钮保持不可用，尚未提交的长文本不会因为连接尚未就绪而被静默清空；
-- PWA manifest 已补齐 PalmTTY 自有品牌资产：保留透明 `logo.png` 作为标准横版品牌图，提供 192/512 方形应用图标并接入 favicon、Apple touch icon 与安装 manifest；界面标题采用图标 + 主题文字而不是把固定颜色的位图字标强塞进所有主题，保证 Spectrum / Obsidian / Frosted 下的对比度与可访问性；
+- PWA 与安装图标为同一套圆角方形（约 22% 圆角）品牌资产：损坏的旧 `icon-192.png`/`icon-512.png` 已修复/重制，新增 `favicon.ico`（16/32/48）与 16/32/48/180/192/512 PNG，并提供 `icon-maskable-512.png`；`manifest.webmanifest` 声明 maskable 图标，`index.html` 声明 `.ico`、PNG、Apple touch 180 与唯一的动态 `theme-color`（由 `theme.tsx` 写入，`color-scheme: light dark`）；浏览器标签页、安装入口以及 Windows 安装器/开始菜单快捷方式（`packaging/windows/palmttty.ico`）使用同一图标家族；页面内品牌标记继续通过 `Brand.tsx` 加载 `/icon-192.png`，界面标题采用图标 + 语义文字而不是固定颜色位图字标；
 - 仅显式使用 `?viewportDebug=1` 时显示移动端 viewport 诊断覆盖层，输出 inner/client/visual viewport 尺寸、offset、scale、screen、DPR 和当前 focus element；它不输出终端内容、输入值或认证信息，用于真机 Safari 定位浏览器级 viewport 状态。
 
 ## 设计边界

@@ -38,7 +38,7 @@ On touch devices, the terminal starts in **Browse** mode: swipe to review local 
 | WSL runtime | Implemented with runtime validation; real-owner-host validation still required |
 | macOS host runtime | Architecture implemented; no repository macOS CI yet |
 | UI languages | English and Simplified Chinese |
-| Visual themes | Spectrum / Obsidian / Frosted with Quality / Performance rendering modes |
+| Appearance & motion | Light / dark / follow-system appearance with auto / full / battery-saver render quality; glisse Liquid Glass material with flat content surfaces |
 | Browser or network disconnect | PTY survives while the Agent stays alive |
 | Reconnect | Short disconnects preserve xterm with bounded replay; long suspension or renderer congestion restores a bounded canonical snapshot (PTY survives) |
 | Session lifecycle | Explicit terminate / restart-as-replacement / retained clear; no ambiguous close/kill control |

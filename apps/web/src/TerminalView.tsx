@@ -6,7 +6,7 @@ import {
 } from "@palmtty/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { ensureModalDialogOpen } from "./dialog-controller.js";
+import { Button, Sheet } from "glisse";
 import { useI18n } from "./i18n.js";
 import { TerminalKeyBar } from "./TerminalKeyBar.js";
 import {
@@ -63,33 +63,27 @@ function LongInputDialog({
   onPaste(data: string, submit: boolean): void;
 }) {
   const { t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState("");
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    ensureModalDialogOpen(dialog);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="long-input-dialog glass-modal"
-      aria-labelledby="long-input-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onCancel();
       }}
+      title={t("terminal.longInputTitle")}
+      closeButton
     >
       <div className="long-input-body">
-        <h2 id="long-input-title">{t("terminal.longInputTitle")}</h2>
         <p>{t("terminal.longInputHelp")}</p>
         <textarea
           ref={textareaRef}
-          className="glass-input"
+          className="palm-textarea"
           value={value}
           onChange={(event) => setValue(event.target.value)}
           placeholder={t("terminal.composer")}
@@ -98,27 +92,26 @@ function LongInputDialog({
         {error && <p className="tool-inline-error" role="alert">{error}</p>}
       </div>
       <div className="long-input-actions">
-        <button type="button" className="ghost" onClick={onCancel}>
+        <Button type="button" onClick={onCancel}>
           {t("common.cancel")}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="ghost"
           disabled={!connected || value.length === 0}
           onClick={() => onPaste(value, false)}
         >
           {t("terminal.paste")}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="prism-primary"
+          variant="filled"
           disabled={!connected || value.length === 0}
           onClick={() => onPaste(value, true)}
         >
           {t("terminal.pasteAndEnter")}
-        </button>
+        </Button>
       </div>
-    </dialog>
+    </Sheet>
   );
 }
 
@@ -126,11 +119,14 @@ export function TerminalView({
   sessionId,
   active,
   insertRequest,
+  touchMode,
   onConnectionChange
 }: {
   sessionId: string;
   active: boolean;
   insertRequest: TerminalInsertRequest | undefined;
+  /** Touch policy is presentation state owned by the workbench header. */
+  touchMode: TouchInputMode;
   onConnectionChange(connection: ConnectionState): void;
 }) {
   const { t } = useI18n();
@@ -177,10 +173,16 @@ export function TerminalView({
   const [alt, setAlt] = useState(false);
   const [moreKeysOpen, setMoreKeysOpen] = useState(false);
   const [longInputOpen, setLongInputOpen] = useState(false);
-  const [touchMode, setTouchMode] = useState<TouchInputMode>(() =>
-    window.matchMedia("(pointer: coarse)").matches ? "browse" : "interact"
-  );
-  const touchModeRef = useRef(touchMode);
+  const touchModeRef = useRef<TouchInputMode>(touchMode);
+
+  // Pressing a key-bar button moves focus to that button on pointerdown, so
+  // "did the terminal have focus" must be sampled before the press rather than
+  // inside the click handler.
+  const typingBeforePressRef = useRef(false);
+
+  useEffect(() => {
+    touchModeRef.current = touchMode;
+  }, [touchMode]);
 
   useEffect(() => {
     translateRef.current = t;
@@ -245,6 +247,17 @@ export function TerminalView({
     const frame = window.requestAnimationFrame(() => refitRef.current?.());
     return () => window.cancelAnimationFrame(frame);
   }, [fontSize]);
+
+  // Appearance sheet font controls are global: they publish the chosen size and
+  // the mounted terminal refits in place (no recreate, no reconnect).
+  useEffect(() => {
+    const onFontSize = (event: Event) => {
+      const size = (event as CustomEvent<number>).detail;
+      if (typeof size === "number") setFontSize(normalizeTerminalFontSize(size));
+    };
+    window.addEventListener("palmtty:terminal-font-size", onFontSize);
+    return () => window.removeEventListener("palmtty:terminal-font-size", onFontSize);
+  }, []);
 
   useEffect(() => {
     if (connection === "connected") return;
@@ -745,18 +758,31 @@ export function TerminalView({
     };
   }, [sessionId, terminalGeneration, clientInstanceId]);
 
+  // Sending a special key must not pop the soft keyboard when it is closed.
+  // It also must not close it: restore focus only when the terminal had it
+  // before the press (sampled on pointerdown by the key bar).
+  const refocusIfTyping = () => {
+    if (typingBeforePressRef.current) terminalRef.current?.focus();
+  };
+
+  const noteKeybarPress = () => {
+    const active = document.activeElement;
+    typingBeforePressRef.current =
+      active instanceof HTMLElement && active.closest(".xterm") !== null;
+  };
+
   const toggleCtrl = () => {
     if (connection !== "connected") return;
     ctrlRef.current = !ctrlRef.current;
     setCtrl(ctrlRef.current);
-    terminalRef.current?.focus();
+    refocusIfTyping();
   };
 
   const toggleAlt = () => {
     if (connection !== "connected") return;
     altRef.current = !altRef.current;
     setAlt(altRef.current);
-    terminalRef.current?.focus();
+    refocusIfTyping();
   };
 
   const clearModifiers = () => {
@@ -780,20 +806,15 @@ export function TerminalView({
     );
     if (!sendInput(data)) return;
     clearModifiers();
-    terminalRef.current?.focus();
+    refocusIfTyping();
   };
 
   const sendKeyData = (data: string) => {
     if (!sendInput(data)) return;
     clearModifiers();
-    terminalRef.current?.focus();
+    refocusIfTyping();
   };
 
-  const toggleTouchMode = () => {
-    const next = touchModeRef.current === "browse" ? "interact" : "browse";
-    touchModeRef.current = next;
-    setTouchMode(next);
-  };
 
   const adjustFontSize = (delta: number) => {
     setFontSize((current) => normalizeTerminalFontSize(current + delta));
@@ -849,8 +870,7 @@ export function TerminalView({
         ctrl={ctrl}
         alt={alt}
         moreOpen={moreKeysOpen}
-        touchMode={touchMode}
-        onToggleTouchMode={toggleTouchMode}
+        onInteractionStart={noteKeybarPress}
         onFocusKeyboard={() => terminalRef.current?.focus()}
         onToggleCtrl={toggleCtrl}
         onToggleAlt={toggleAlt}

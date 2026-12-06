@@ -19,7 +19,12 @@ import {
 } from "@palmtty/protocol";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
-import { AUTH_COOKIE, AuthService } from "./auth.js";
+import {
+  AUTH_COOKIE,
+  AuthService,
+  LOGIN_SESSION_MAX_LIFETIME_MULTIPLIER,
+  nextAuthExpiryDelay
+} from "./auth.js";
 import { controlEnvironmentKeys, isReservedControlEnvironmentKey } from "./control-environment.js";
 import { browseWorkspaceDirectory } from "./workspace-directory-browser.js";
 import { detectTerminalProfiles } from "./terminal-profiles.js";
@@ -49,6 +54,8 @@ export type BuildAppOptions = {
     "workspaceStore" | "onSessionDisposed"
   >;
   workspaceStore?: WorkspaceStore;
+  /** Override the persisted login-session file (tests use a temp file). */
+  authSessionsPath?: string;
   additionalTrustedOrigins?: readonly string[];
   https?: {
     cert: Buffer;
@@ -96,7 +103,12 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
     }
   });
 
-  const auth = new AuthService(config.auth);
+  const auth = new AuthService(
+    config.auth,
+    process.env,
+    options.authSessionsPath ? { sessionsPath: options.authSessionsPath } : {}
+  );
+  await auth.initialize();
   const workspaceStore = options.workspaceStore ?? new FileWorkspaceStore();
   const runtimeDir = options.sessionManager?.runtimeDir ?? defaultRuntimeDir();
   const artifacts = new SessionArtifactStore(runtimeDir);
@@ -115,7 +127,7 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
   const directoryBrowseLimiter = new FixedWindowLimiter(120, 60_000);
   const terminalProfileLimiter = new FixedWindowLimiter(60, 60_000);
 
-  function authenticated(request: FastifyRequest): boolean {
+  async function authenticated(request: FastifyRequest): Promise<boolean> {
     return auth.isAuthenticated(request.cookies[AUTH_COOKIE]);
   }
 
@@ -135,7 +147,7 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
   }
 
   async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
-    if (!authenticated(request)) {
+    if (!(await authenticated(request))) {
       return reply.code(401).send({ error: "authentication_required" });
     }
   }
@@ -159,14 +171,21 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
 
   app.get("/api/v1/auth/status", async (request) => ({
     enabled: auth.enabled,
-    authenticated: authenticated(request)
+    authenticated: await authenticated(request)
   }));
 
   app.post("/api/v1/auth/login", { preHandler: requireOrigin }, async (request, reply) => {
     if (!auth.enabled) return reply.code(204).send();
 
-    if (!auth.canAttemptLogin(request.ip)) {
-      return reply.code(429).send({ error: "too_many_attempts" });
+    if (auth.isLoginBlocked(request.ip)) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil(auth.loginRetryAfterMs(request.ip) / 1000)
+      );
+      return reply
+        .header("retry-after", String(retryAfterSeconds))
+        .code(429)
+        .send({ error: "too_many_attempts", retryAfterSeconds });
     }
 
     const parsed = LoginSchema.safeParse(request.body);
@@ -174,19 +193,27 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
       return reply.code(401).send({ error: "invalid_credentials" });
     }
 
-    const loginSession = auth.createLoginSession();
+    const loginSession = await auth.createLoginSession();
     reply.setCookie(AUTH_COOKIE, loginSession, {
       path: "/",
       httpOnly: true,
       sameSite: "strict",
       secure: secureCookies(config),
-      maxAge: config.auth.sessionTtlMinutes * 60
+      // The browser keeps the credential for the hard ceiling, not the idle
+      // TTL, so server-side sliding renewal is actually observable. `cookie`
+      // requires whole seconds, and fractional-minute test configs would
+      // otherwise produce an invalid float.
+      maxAge: Math.round(
+        config.auth.sessionTtlMinutes *
+        LOGIN_SESSION_MAX_LIFETIME_MULTIPLIER *
+        60
+      )
     });
     return reply.code(204).send();
   });
 
   app.post("/api/v1/auth/logout", { preHandler: [requireOrigin, requireAuth] }, async (request, reply) => {
-    auth.revoke(request.cookies[AUTH_COOKIE]);
+    await auth.revoke(request.cookies[AUTH_COOKIE]);
     reply.clearCookie(AUTH_COOKIE, { path: "/" });
     return reply.code(204).send();
   });
@@ -454,7 +481,7 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
   app.get<{ Params: { id: string } }>(
     "/api/v1/sessions/:id/terminal",
     { websocket: true, preValidation: [requireOrigin, requireAuth] },
-    (socket, request) => {
+    async (socket, request) => {
       const id = request.params.id;
       if (!sessions.has(id)) {
         socket.close(1008, "Unknown session");
@@ -469,15 +496,35 @@ export async function buildApp(config: PalmTTYConfig, options: BuildAppOptions =
       let attached = false;
       let messagePipeline = Promise.resolve();
       const authSessionId = request.cookies[AUTH_COOKIE];
-      const authRemainingMs = auth.enabled ? auth.remainingSessionMs(authSessionId) : undefined;
-      if (auth.enabled && authRemainingMs === undefined) {
-        socket.close(1008, "Authentication expired");
-        return;
+      if (auth.enabled) {
+        const remaining = await auth.remainingSessionMs(authSessionId);
+        if (remaining === undefined) {
+          socket.close(1008, "Authentication expired");
+          return;
+        }
       }
-      const authExpiryTimer = auth.enabled && authRemainingMs !== undefined
-        ? setTimeout(() => socket.close(1008, "Authentication expired"), authRemainingMs)
-        : undefined;
-      authExpiryTimer?.unref();
+
+      // Node clamps `setTimeout` delays above 2^31-1 ms to 1 ms, and the 30-day
+      // default session TTL exceeds that: a single long timer would close every
+      // socket immediately. Re-check in bounded steps instead, which also picks
+      // up a sliding renewal so an active session is never cut short.
+      let authExpiryTimer: NodeJS.Timeout | undefined;
+      const armAuthExpiry = () => {
+        if (!auth.enabled) return;
+        void auth.remainingSessionMs(authSessionId).then((remaining) => {
+          if (socket.readyState !== 1) return;
+          if (remaining === undefined || remaining <= 0) {
+            socket.close(1008, "Authentication expired");
+            return;
+          }
+          authExpiryTimer = setTimeout(
+            armAuthExpiry,
+            nextAuthExpiryDelay(remaining)
+          );
+          authExpiryTimer.unref();
+        });
+      };
+      armAuthExpiry();
 
       const resumeTimer = setTimeout(() => {
         if (!attached) socket.close(1008, "Resume handshake required");

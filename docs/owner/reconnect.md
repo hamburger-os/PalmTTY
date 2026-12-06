@@ -57,7 +57,7 @@ Agent 启动时：
 
 Agent 正常关闭只断开控制连接，不终止 Worker。Agent 异常退出时本地 IPC 也会自然断开，Worker 继续运行。
 
-浏览器登录 session 目前只在 Agent 内存中，因此 Agent 重启后用户需要重新登录；重新登录后可 attach 原 Session。
+浏览器登录 Session 只以 SHA-256 摘要持久化，Agent 重启后仍有效：用户无需重新登录即可直接 attach 原 Session。只有配置的 access token 被轮换（fingerprint 不再匹配）或 Session 绝对过期时，才需要重新登录。
 
 ## 显式“重启终端”不是重连
 

@@ -77,6 +77,9 @@ importers:
       dompurify:
         specifier: 3.5.1
         version: 3.5.1
+      glisse:
+        specifier: 1.0.2
+        version: 1.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       highlight.js:
         specifier: 11.12.0
         version: 11.12.0
@@ -1130,6 +1133,12 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
+
+  glisse@1.0.2:
+    resolution: {integrity: sha512-Z7/f1/CdeQqp2iL3ahbFg9dCAbKHiEpmCbIFrHPgYSMrhD1dbYRIElfABm2nG76yN6hGNqPPlrpWqsRqZrMZQA==}
+    peerDependencies:
+      react: '>=18'
+      react-dom: '>=18'
 
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
@@ -2626,6 +2635,11 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  glisse@1.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   glob@13.0.6:
     dependencies:

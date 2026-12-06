@@ -27,17 +27,20 @@ WizardStyle=modern
 OutputDir={#OutputDir}
 OutputBaseFilename=PalmTTY-Setup-{#Version}-win-x64
 UninstallDisplayName=PalmTTY
+UninstallDisplayIcon={app}\palmttty.ico
+SetupIconFile=palmttty.ico
 ChangesEnvironment=no
 CloseApplications=yes
 RestartApplications=no
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "palmttty.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\PalmTTY setup info"; Filename: "{cmd}"; Parameters: "/K ""{app}\bin\palmtty.cmd"" info"; WorkingDir: "{app}"
-Name: "{group}\PalmTTY service status"; Filename: "{cmd}"; Parameters: "/K ""{app}\bin\palmtty.cmd"" service status"; WorkingDir: "{app}"
-Name: "{group}\Open PalmTTY"; Filename: "{cmd}"; Parameters: "/C start """" http://127.0.0.1:17688/"; WorkingDir: "{app}"
+Name: "{group}\PalmTTY setup info"; Filename: "{cmd}"; Parameters: "/K ""{app}\bin\palmtty.cmd"" info"; WorkingDir: "{app}"; IconFilename: "{app}\palmttty.ico"
+Name: "{group}\PalmTTY service status"; Filename: "{cmd}"; Parameters: "/K ""{app}\bin\palmtty.cmd"" service status"; WorkingDir: "{app}"; IconFilename: "{app}\palmttty.ico"
+Name: "{group}\Open PalmTTY"; Filename: "{cmd}"; Parameters: "/C start """" http://127.0.0.1:17688/"; WorkingDir: "{app}"; IconFilename: "{app}\palmttty.ico"
 
 [Run]
 Filename: "{app}\bin\palmtty.cmd"; Parameters: "init --install-service --quiet"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Initializing PalmTTY..."

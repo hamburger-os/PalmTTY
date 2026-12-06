@@ -48,7 +48,8 @@ async function fixture() {
   };
   const app = await buildApp(config(), {
     sessionManager: { runtimeDir },
-    workspaceStore: new MemoryWorkspaceStore([workspace])
+    workspaceStore: new MemoryWorkspaceStore([workspace]),
+    authSessionsPath: path.join(runtimeDir, "sessions-v1.json")
   });
   const login = await app.inject({
     method: "POST",

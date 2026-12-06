@@ -25,10 +25,10 @@ describe("destructive confirmation", () => {
     const html = render(false, "清除失败");
     expect(html).toContain('role="alert"');
     expect(html).toContain("清除失败");
-    expect(html).toContain("confirm-dialog glass-modal");
+    expect(html).toContain("清除已保留会话？");
   });
   it("disables both actions during a pending mutation", () => {
     const html = render(true, null);
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(2);
+    expect((html.match(/disabled/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

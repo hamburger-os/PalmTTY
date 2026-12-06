@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent
 } from "react";
+import { Button } from "glisse";
 import type {
   CreateWorkspaceInput,
   RuntimeCapabilities,
@@ -267,7 +268,7 @@ export function WorkspaceDialog({
     <>
       <dialog
         ref={dialogRef}
-        className="workspace-dialog glass-modal"
+        className="workspace-dialog palm-dialog"
         aria-labelledby="workspace-dialog-title"
         onCancel={(event) => {
           event.preventDefault();
@@ -310,7 +311,7 @@ export function WorkspaceDialog({
                 <label>
                   <span>{t("workspace.name")}</span>
                   <input
-                    className="glass-input"
+                    className="palm-input"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder={t("workspace.namePlaceholder")}
@@ -324,7 +325,7 @@ export function WorkspaceDialog({
                   <label htmlFor="workspace-cwd">{t("workspace.cwd")}</label>
                   <div className="workspace-input-action">
                     <input
-                      className="glass-input"
+                      className="palm-input"
                       id="workspace-cwd"
                       value={cwd}
                       onChange={(event) => {
@@ -379,7 +380,7 @@ export function WorkspaceDialog({
                     {t("workspace.environment")}
                   </label>
                   <textarea
-                    className="glass-input"
+                    className="palm-input"
                     id="workspace-environment"
                     value={environmentText}
                     onChange={(event) => {
@@ -397,7 +398,7 @@ export function WorkspaceDialog({
                   )}
                 </div>
 
-                <section className="workspace-settings-card glass-content">
+                <section className="workspace-settings-card pane-surface">
                   <div className="settings-section-heading">
                     <div>
                       <strong>{t("workspace.terminalSettings")}</strong>
@@ -428,7 +429,7 @@ export function WorkspaceDialog({
                   </label>
                   <div className="workspace-input-action">
                     <select
-                      className="glass-input glass-select"
+                      className="palm-input palm-select"
                       id="workspace-terminal-profile"
                       value={profileChoice}
                       disabled={profilesLoading && profileChoice === "detecting"}
@@ -482,7 +483,7 @@ export function WorkspaceDialog({
                     <label>
                       <span>{t("workspace.customRuntime")}</span>
                       <select
-                        className="glass-input glass-select"
+                        className="palm-input palm-select"
                         value={kind}
                         onChange={(event) => changeCustomRuntime(
                           event.target.value as "host" | "wsl"
@@ -498,7 +499,7 @@ export function WorkspaceDialog({
                       <label>
                         <span>{t("workspace.distribution")}</span>
                         <input
-                          className="glass-input"
+                          className="palm-input"
                           value={distribution}
                           onChange={(event) => changeCustomDistribution(event.target.value)}
                           placeholder={t("workspace.distributionPlaceholder")}
@@ -509,7 +510,7 @@ export function WorkspaceDialog({
                     <label>
                       <span>{t("workspace.shellExecutable")}</span>
                       <input
-                        className="glass-input"
+                        className="palm-input"
                         value={shell}
                         onChange={(event) => setShell(event.target.value)}
                         placeholder={
@@ -526,7 +527,7 @@ export function WorkspaceDialog({
                         {t("workspace.shellArgs")}
                       </label>
                       <textarea
-                        className="glass-input"
+                        className="palm-input"
                         id="workspace-shell-args"
                         value={shellArgs}
                         onChange={(event) => setShellArgs(event.target.value)}
@@ -543,7 +544,7 @@ export function WorkspaceDialog({
                     {t("workspace.startupCommand")}
                   </label>
                   <textarea
-                    className="glass-input"
+                    className="palm-input"
                     id="workspace-startup-command"
                     value={startupCommand}
                     onChange={(event) => setStartupCommand(event.target.value)}
@@ -603,8 +604,8 @@ export function WorkspaceDialog({
                   >
                     {t("workspace.cancel")}
                   </button>
-                  <button
-                    className="prism-primary"
+                  <Button
+                    variant="filled"
                     type="submit"
                     disabled={
                       busy ||
@@ -613,7 +614,7 @@ export function WorkspaceDialog({
                     }
                   >
                     {busy ? t("workspace.saving") : t("workspace.save")}
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (

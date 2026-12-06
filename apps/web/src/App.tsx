@@ -7,6 +7,7 @@ import {
   type SessionPublic,
   type WorkspacePublic
 } from "@palmtty/protocol";
+import { Button, Glass, Input, Spinner } from "glisse";
 import {
   ApiError,
   authStatus,
@@ -23,7 +24,7 @@ import {
   terminateSession,
   updateWorkspace
 } from "./api.js";
-import { AppearanceControls } from "./AppearanceControls.js";
+import { AppearanceSheet } from "./AppearanceSheet.js";
 import { Brand } from "./Brand.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { useI18n } from "./i18n.js";
@@ -37,6 +38,60 @@ type SessionAction =
   | { kind: "terminate"; session: SessionPublic }
   | { kind: "clear"; session: SessionPublic }
   | null;
+
+const ICON_PROPS = {
+  width: 18,
+  height: 18,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true
+};
+
+const GEAR_ICON = (
+  <svg {...ICON_PROPS}>
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.11a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.33l-.06.06a2 2 0 1 1-2.82-2.82l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.11a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.33-1.88l-.06-.06a2 2 0 1 1 2.82-2.82l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.11a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.33l.06-.06a2 2 0 1 1 2.82 2.82l-.06.06A1.7 1.7 0 0 0 19.4 9v.11a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49 1z" />
+  </svg>
+);
+
+const REFRESH_ICON = (
+  <svg {...ICON_PROPS}>
+    <path d="M20 11a8 8 0 0 0-14-5L4 8" />
+    <path d="M4 4v4h4" />
+    <path d="M4 13a8 8 0 0 0 14 5l2-2" />
+    <path d="M20 20v-4h-4" />
+  </svg>
+);
+
+const EDIT_ICON = (
+  <svg {...ICON_PROPS}>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const STOP_ICON = (
+  <svg {...ICON_PROPS}>
+    <rect x="6" y="6" width="12" height="12" rx="2.5" />
+  </svg>
+);
+
+const PLAY_ICON = (
+  <svg {...ICON_PROPS}>
+    <path d="M8 5.5v13l11-6.5z" />
+  </svg>
+);
+
+const PLUS_ICON = (
+  <svg {...ICON_PROPS}>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </svg>
+);
 
 function formatError(
   cause: unknown,
@@ -62,9 +117,11 @@ export function App() {
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [sessionBusyId, setSessionBusyId] = useState<string | null>(null);
+  const [creatingWorkspaceId, setCreatingWorkspaceId] = useState<string | null>(null);
   const [sessionAction, setSessionAction] = useState<SessionAction>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
 
   const refreshCatalog = useCallback(async () => {
     const [workspaceResult, sessionResult] = await Promise.all([
@@ -108,13 +165,7 @@ export function App() {
   }, [auth?.authenticated, activeSession, refreshCatalog]);
 
   if (auth === null) {
-    return (
-      <main className="center-card glass-shell">
-        <div className="login-toolbar"><AppearanceControls compact /><LanguageSwitcher /></div>
-        <Brand hero />
-        <p>{t("auth.connecting")}</p>
-      </main>
-    );
+    return <ConnectingCard />;
   }
 
   if (!auth.authenticated) {
@@ -128,7 +179,19 @@ export function App() {
             setAuth(status);
             await loadAuthenticatedState();
           } catch (cause) {
-            setError(formatError(cause, "login_failed", translateError));
+            if (
+              cause instanceof ApiError &&
+              cause.code === "too_many_attempts" &&
+              cause.retryAfterSeconds
+            ) {
+              setError(
+                t("errors.too_many_attempts_wait", {
+                  seconds: cause.retryAfterSeconds
+                })
+              );
+            } else {
+              setError(formatError(cause, "login_failed", translateError));
+            }
           }
         }}
         error={error}
@@ -136,73 +199,66 @@ export function App() {
     );
   }
 
-  const activityOptionsFor = (
-    workspaceId: string,
-    currentValue: string
-  ) => [
-    ...sessions
-      .filter((session) =>
-        session.workspaceId === workspaceId &&
-        (
-          isActiveSessionState(session.state) ||
-          "terminal:" + session.id === currentValue
-        )
-      )
-      .map((session) => ({
-        value: "terminal:" + session.id,
-        label: t("workbench.terminal") + " · " + session.id.slice(0, 6)
-      })),
-  ];
-
-  const switchActivity = (value: string) => {
-    if (value.startsWith("terminal:")) {
-      const next = sessions.find((session) => "terminal:" + session.id === value);
-      if (!next) return;
-      setActiveSession(next);
+  const signOut = async () => {
+    setAppearanceOpen(false);
+    try {
+      await logout();
+    } catch (cause) {
+      setError(formatError(cause, "logout_failed", translateError));
       return;
+    }
+    setAuth({ enabled: true, authenticated: false });
+    setCapabilities(null);
+    setWorkspaces([]);
+    setSessions([]);
+    setActiveSession(null);
+    setWorkspaceEditor(null);
+    setSessionAction(null);
+    setError(null);
+  };
+
+  const sessionsFor = (workspaceId: string) =>
+    [...sessions]
+      .filter((session) => session.workspaceId === workspaceId)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+  const liveSessionFor = (workspaceId: string) => {
+    const live = sessionsFor(workspaceId).filter((session) =>
+      isActiveSessionState(session.state)
+    );
+    return live.find((session) => session.state === "running") ?? live[0];
+  };
+
+  const createWorkspaceSession = async (workspace: WorkspacePublic) => {
+    if (creatingWorkspaceId !== null) return;
+    setCreatingWorkspaceId(workspace.id);
+    setError(null);
+    try {
+      const result = await createSession(workspace.id);
+      // Catalog polling pauses while a session is active, so merge the new
+      // session locally or the workbench switcher would not list it.
+      setSessions((current) => [
+        result.session,
+        ...current.filter((item) => item.id !== result.session.id)
+      ]);
+      setActiveSession(result.session);
+    } catch (cause) {
+      setError(
+        formatError(cause, "session_create_failed", translateError)
+      );
+    } finally {
+      setCreatingWorkspaceId(null);
     }
   };
 
-  const workbench = activeSession ? (() => {
-    if (!activeSession) return null;
-    const activeWorkspace = workspaces.find(
-      (workspace) => workspace.id === activeSession.workspaceId
-    );
-    return (
-      <WorkspaceWorkbench
-        {...(activeWorkspace ? { workspace: activeWorkspace } : {})}
-        activity={{
-          kind: "terminal",
-          sessionId: activeSession.id,
-          onRestart: async () => {
-            try {
-              const result = await restartSession(activeSession.id);
-              setSessions((current) => [
-                ...current.filter((session) => session.id !== activeSession.id),
-                result.session
-              ]);
-              setActiveSession(result.session);
-              void refreshCatalog().catch(() => undefined);
-            } catch (cause) {
-              // A response may be lost after the server already changed state.
-              // Reconcile the catalog rather than relying on stale client data.
-              void refreshCatalog().catch(() => undefined);
-              throw new Error(formatError(cause, "session_restart_failed", translateError));
-            }
-          }
-        }}
-        activityOptions={activityOptionsFor(
-          activeSession.workspaceId,
-          "terminal:" + activeSession.id
-        )}
-        onSwitchActivity={switchActivity}
-        onBack={() => {
-          setActiveSession(null);
-          void refreshCatalog();
-        }}
-      />
-    );
-  })() : null;
+  const openWorkspaceSession = async (workspace: WorkspacePublic) => {
+    const live = liveSessionFor(workspace.id);
+    if (live) {
+      setActiveSession(live);
+      return;
+    }
+    await createWorkspaceSession(workspace);
+  };
 
   const stateLabel = (state: SessionPublic["state"]) => {
     switch (state) {
@@ -302,213 +358,308 @@ export function App() {
     }
   };
 
-  const activities = [...sessions].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const workbench = activeSession ? (() => {
+    if (!activeSession) return null;
+    const activeWorkspace = workspaces.find(
+      (workspace) => workspace.id === activeSession.workspaceId
+    );
+    return (
+      <WorkspaceWorkbench
+        {...(activeWorkspace ? { workspace: activeWorkspace } : {})}
+        activity={{
+          kind: "terminal",
+          sessionId: activeSession.id,
+          onRestart: async () => {
+            try {
+              const result = await restartSession(activeSession.id);
+              setSessions((current) => [
+                ...current.filter((session) => session.id !== activeSession.id),
+                result.session
+              ]);
+              setActiveSession(result.session);
+              void refreshCatalog().catch(() => undefined);
+            } catch (cause) {
+              // A response may be lost after the server already changed state.
+              // Reconcile the catalog rather than relying on stale client data.
+              void refreshCatalog().catch(() => undefined);
+              throw new Error(formatError(cause, "session_restart_failed", translateError));
+            }
+          }
+        }}
+        activityOptions={[
+          ...sessions
+            .filter((session) =>
+              session.workspaceId === activeSession.workspaceId &&
+              (
+                isActiveSessionState(session.state) ||
+                session.id === activeSession.id
+              )
+            )
+            .map((session) => ({
+              value: "terminal:" + session.id,
+              label: t("sessions.terminal") + " · " + session.id.slice(0, 6)
+            }))
+        ]}
+        onSwitchActivity={(value) => {
+          if (!value.startsWith("terminal:")) return;
+          const next = sessions.find((session) => "terminal:" + session.id === value);
+          if (next) setActiveSession(next);
+        }}
+        onOpenSettings={() => setAppearanceOpen(true)}
+        onBack={() => {
+          setActiveSession(null);
+          void refreshCatalog();
+        }}
+      />
+    );
+  })() : null;
+
+  const renderWorkspace = (workspace: WorkspacePublic) => {
+    const workspaceSessions = sessionsFor(workspace.id);
+    const primarySession = liveSessionFor(workspace.id);
+    return (
+      <Glass
+        key={workspace.id}
+        className="workspace-row"
+        style={{ borderRadius: 20 }}
+      >
+        <div className="workspace-row-main">
+          <button
+            type="button"
+            className="workspace-open"
+            onClick={() => void openWorkspaceSession(workspace)}
+            disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
+          >
+            <span
+              className={"status-dot " + (primarySession ? "running" : "idle")}
+              aria-hidden="true"
+            />
+            <span className="workspace-open-copy">
+              <strong>{workspace.name}</strong>
+              <small>
+                {workspaceRuntimeSummary(workspace, {
+                  host: t("workspaces.host"),
+                  wsl: t("workspaces.wsl"),
+                  defaultShell: t("workspaces.defaultShell")
+                })}
+              </small>
+            </span>
+          </button>
+          <div className="workspace-row-actions">
+            <Button
+              variant="filled"
+              icon={primarySession ? PLAY_ICON : PLUS_ICON}
+              aria-label={primarySession
+                ? t("workspaces.resumeSession")
+                : t("workspaces.newSession")}
+              disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
+              onClick={() => void openWorkspaceSession(workspace)}
+            >
+              <span className="workspace-primary-label">
+                {primarySession
+                  ? t("workspaces.resumeSession")
+                  : t("workspaces.newSession")}
+              </span>
+            </Button>
+            <Button
+              variant="glass"
+              icon={EDIT_ICON}
+              aria-label={t("workspaces.edit")}
+              onClick={() => {
+                setWorkspaceError(null);
+                setWorkspaceEditor(workspace);
+              }}
+            />
+            {primarySession && (
+              <Button
+                variant="glass"
+                icon={PLUS_ICON}
+                aria-label={t("workspaces.newSession")}
+                title={t("workspaces.newSession")}
+                disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
+                onClick={() => void createWorkspaceSession(workspace)}
+              />
+            )}
+            {primarySession && (
+              <Button
+                variant="glass"
+                destructive
+                icon={STOP_ICON}
+                aria-label={t("sessions.terminate")}
+                disabled={sessionBusyId !== null || primarySession.state === "stopping"}
+                onClick={() => {
+                  setActionError(null);
+                  setSessionAction({ kind: "terminate", session: primarySession });
+                }}
+              />
+            )}
+          </div>
+        </div>
+        {workspaceSessions.length > 0 && (
+          <ul className="session-lines">
+            {workspaceSessions.map((session) => {
+              const active = isActiveSessionState(session.state);
+              const busy = sessionBusyId === session.id;
+              return (
+                <li className="session-line" key={session.id}>
+                  <span
+                    className={"status-dot " + session.state}
+                    aria-hidden="true"
+                  />
+                  <span className="session-line-text">
+                    {t("sessions.terminal")} · {sessionDetail(session)}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="glass"
+                    destructive={active}
+                    disabled={sessionBusyId !== null || session.state === "stopping"}
+                    onClick={() => {
+                      setActionError(null);
+                      setSessionAction({
+                        kind: active ? "terminate" : "clear",
+                        session
+                      });
+                    }}
+                  >
+                    {busy
+                      ? (active ? t("sessions.terminating") : t("sessions.clearing"))
+                      : (active ? t("sessions.terminate") : t("sessions.clear"))}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Glass>
+    );
+  };
 
   return (
     <>
+      {workbench}
+      {!workbench && (
+        <main className="app-shell">
+          <Glass className="topbar">
+            <Brand />
+            <Button
+              variant="glass"
+              icon={GEAR_ICON}
+              aria-label={t("appearance.open")}
+              onClick={() => setAppearanceOpen(true)}
+            />
+          </Glass>
 
-    {workbench ?? <main className="app-shell">
-      <header className="topbar glass-shell">
-        <Brand eyebrow={t("app.eyebrow")} />
-        <div className="topbar-actions">
-          <AppearanceControls compact />
-          <LanguageSwitcher />
-          {auth.enabled && (
-            <button
-              className="ghost"
-              onClick={() => void (async () => {
-                await logout();
-                setAuth({ enabled: true, authenticated: false });
-                setCapabilities(null);
-                setWorkspaces([]);
-                setSessions([]);
-              })()}
-            >
-              {t("auth.signOut")}
-            </button>
-          )}
-        </div>
-      </header>
+          {error && <div className="error-banner" role="alert">{error}</div>}
 
-      {error && <div className="error-banner">{error}</div>}
-
-      <section>
-        <div className="section-heading">
-          <div className="section-title">
-            <h2>{t("workspaces.title")}</h2>
-            <span>{workspaces.length}</span>
-          </div>
-          <button
-            className="compact"
-            onClick={() => {
-              setWorkspaceError(null);
-              setWorkspaceEditor("new");
-            }}
-          >
-            + {t("workspaces.add")}
-          </button>
-        </div>
-
-        {workspaces.length === 0 ? (
-          <div className="empty workspace-empty glass-content">{t("workspaces.empty")}</div>
-        ) : (
-          <div className="card-grid">
-            {workspaces.map((workspace) => (
-              <article key={workspace.id} className="workspace-card glass-card">
-                <div className="workspace-card-heading">
-                  <strong>{workspace.name}</strong>
-                  <button
-                    type="button"
-                    className="ghost compact"
-                    onClick={() => {
-                      setWorkspaceError(null);
-                      setWorkspaceEditor(workspace);
-                    }}
-                  >
-                    {t("workspaces.edit")}
-                  </button>
-                </div>
-                <small className="workspace-path">{workspace.cwd}</small>
-                <small>
-                  {workspaceRuntimeSummary(workspace, {
-                    host: t("workspaces.host"),
-                    wsl: t("workspaces.wsl"),
-                    defaultShell: t("workspaces.defaultShell")
-                  })}
-                </small>
-                {workspace.terminal.startupCommand && (
-                  <small className="startup-command">
-                    $ {workspace.terminal.startupCommand}
-                  </small>
-                )}
-                <button
-                  type="button"
-                  className="workspace-launch prism-primary"
-                  onClick={() => void (async () => {
-                    setError(null);
-                    try {
-                      const result = await createSession(workspace.id);
-                      setActiveSession(result.session);
-                    } catch (cause) {
-                      setError(
-                        formatError(cause, "session_create_failed", translateError)
-                      );
-                    }
-                  })()}
-                >
-                  {t("workspaces.newSession")} →
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section>
-        <div className="section-heading">
-          <div className="section-title">
-            <h2>{t("activities.title")}</h2>
-            <span>{activities.length}</span>
-          </div>
-          <button
-            className="ghost compact"
-            onClick={() => void refreshCatalog()}
-          >
-            {t("sessions.refresh")}
-          </button>
-        </div>
-        <div className="session-list">
-          {activities.length === 0 && (
-            <div className="empty session-empty glass-content">{t("activities.empty")}</div>
-          )}
-          {activities.map((session) => {
-            const active = isActiveSessionState(session.state);
-            const busy = sessionBusyId === session.id;
-            const workspaceName = workspaces.find(
-              (workspace) => workspace.id === session.workspaceId
-            )?.name ?? session.workspaceId;
-            return (
-              <div className="session-row glass-card" key={session.id}>
-                <button className="session-main" onClick={() => setActiveSession(session)}>
-                  <span className={"status-dot " + session.state} />
-                  <span>
-                    <strong>{workspaceName}</strong>
-                    <small>{t("activities.terminal")} · {sessionDetail(session)}</small>
-                  </span>
-                </button>
-                <button type="button" className="session-action danger-outline compact"
-                  disabled={sessionBusyId !== null || session.state === "stopping"}
-                  onClick={() => { setActionError(null); setSessionAction({kind: active ? "terminate" : "clear", session}); }}>
-                  {busy ? (active ? t("sessions.terminating") : t("sessions.clearing")) :
-                    (active ? t("sessions.terminate") : t("sessions.clear"))}
-                </button>
+          <section className="workspaces-section" aria-labelledby="workspaces-heading">
+            <div className="section-heading">
+              <div className="section-title">
+                <h2 id="workspaces-heading">{t("workspaces.title")}</h2>
+                <span>{workspaces.length}</span>
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <div className="workspaces-actions">
+                <Button
+                  variant="glass"
+                  size="sm"
+                  icon={REFRESH_ICON}
+                  aria-label={t("sessions.refresh")}
+                  onClick={() => void refreshCatalog().catch(() => undefined)}
+                />
+                <Button
+                  variant="filled"
+                  size="sm"
+                  onClick={() => {
+                    setWorkspaceError(null);
+                    setWorkspaceEditor("new");
+                  }}
+                >
+                  + {t("workspaces.add")}
+                </Button>
+              </div>
+            </div>
 
-      {workspaceEditor && (
-        <WorkspaceDialog
-          capabilities={capabilities}
-          {...(workspaceEditor === "new"
-            ? {}
-            : { workspace: workspaceEditor, onDelete: removeWorkspace })}
-          busy={workspaceBusy}
-          error={workspaceError}
-          onClose={closeWorkspaceEditor}
-          onSave={saveWorkspace}
-        />
+            {workspaces.length === 0 ? (
+              <div className="empty workspace-empty pane-surface">
+                {t("workspaces.empty")}
+              </div>
+            ) : (
+              <div className="workspace-list">
+                {workspaces.map(renderWorkspace)}
+              </div>
+            )}
+          </section>
+
+          {workspaceEditor && (
+            <WorkspaceDialog
+              capabilities={capabilities}
+              {...(workspaceEditor === "new"
+                ? {}
+                : { workspace: workspaceEditor, onDelete: removeWorkspace })}
+              busy={workspaceBusy}
+              error={workspaceError}
+              onClose={closeWorkspaceEditor}
+              onSave={saveWorkspace}
+            />
+          )}
+
+          {sessionAction && (
+            <ConfirmDialog
+              title={sessionAction.kind === "terminate"
+                ? t("sessions.terminateTitle")
+                : t("sessions.clearTitle")}
+              message={sessionAction.kind === "terminate"
+                ? t("sessions.terminateConfirm", {
+                    count: sessionAction.session.connections
+                  })
+                : t("sessions.clearConfirm")}
+              confirmLabel={sessionAction.kind === "terminate"
+                ? t("sessions.terminate")
+                : t("sessions.clear")}
+              danger
+              busy={sessionBusyId === sessionAction.session.id}
+              error={actionError}
+              onCancel={() => setSessionAction(null)}
+              onConfirm={() => {
+                const action = sessionAction;
+                void (async () => {
+                  const success = action.kind === "terminate"
+                    ? await stopSession(action.session)
+                    : await clearSession(action.session);
+                  if (success) setSessionAction(null);
+                })();
+              }}
+            />
+          )}
+        </main>
       )}
 
-      {sessionAction && (
-        <ConfirmDialog
-          title={sessionAction.kind === "terminate"
-            ? t("sessions.terminateTitle")
-            : t("sessions.clearTitle")}
-          message={sessionAction.kind === "terminate"
-            ? t("sessions.terminateConfirm", {
-                count: sessionAction.session.connections
-              })
-            : t("sessions.clearConfirm")}
-          confirmLabel={sessionAction.kind === "terminate"
-            ? t("sessions.terminate")
-            : t("sessions.clear")}
-          danger
-          busy={sessionBusyId === sessionAction.session.id}
-          error={actionError}
-          onCancel={() => setSessionAction(null)}
-          onConfirm={() => {
-            const action = sessionAction;
-            void (async () => {
-              const success = action.kind === "terminate"
-                ? await stopSession(action.session)
-                : await clearSession(action.session);
-              if (success) setSessionAction(null);
-            })();
+      {appearanceOpen && (
+        <AppearanceSheet
+          open
+          onOpenChange={(next) => {
+            if (!next) setAppearanceOpen(false);
           }}
+          signedIn={auth.enabled}
+          onSignOut={signOut}
         />
       )}
-    </main>}
     </>
   );
 }
 
-function LanguageSwitcher() {
-  const { locale, setLocale, t } = useI18n();
+function ConnectingCard() {
+  const { t } = useI18n();
   return (
-    <label className="language-switcher">
-      <span className="sr-only">{t("app.language")}</span>
-      <select
-        aria-label={t("app.language")}
-        className="glass-input glass-select language-select"
-        value={locale}
-        onChange={(event) => setLocale(event.target.value as "en" | "zh-CN")}
-      >
-        <option value="zh-CN">中文</option>
-        <option value="en">English</option>
-      </select>
-    </label>
+    <main className="center-card">
+      <Glass className="login-card" style={{ borderRadius: 28, padding: 26 }}>
+        <Brand hero />
+        <p className="login-status">
+          <Spinner size="sm" aria-hidden="true" />
+          <span>{t("auth.connecting")}</span>
+        </p>
+      </Glass>
+    </main>
   );
 }
 
@@ -524,29 +675,39 @@ function Login({
   const [busy, setBusy] = useState(false);
 
   return (
-    <main className="center-card glass-shell">
-      <div className="login-toolbar"><AppearanceControls compact /><LanguageSwitcher /></div>
-      <Brand hero />
-      <p>{t("auth.description")}</p>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        setBusy(true);
-        void onLogin(token).finally(() => setBusy(false));
-      }}>
-        <input
-          type="password"
-          className="glass-input"
-          autoComplete="current-password"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          placeholder={t("auth.token")}
-          autoFocus
-        />
-        <button className="prism-primary" type="submit" disabled={busy || token.length === 0}>
-          {busy ? t("auth.signingIn") : t("auth.signIn")}
-        </button>
-      </form>
-      {error && <div className="error-banner">{error}</div>}
+    <main className="center-card">
+      <Glass className="login-card" style={{ borderRadius: 28, padding: 26 }}>
+        <Brand hero />
+        <p className="login-description">{t("auth.description")}</p>
+        <form
+          className="login-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (busy || token.length === 0) return;
+            setBusy(true);
+            void onLogin(token).finally(() => setBusy(false));
+          }}
+        >
+          <Input
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            value={token}
+            onValueChange={setToken}
+            aria-label={t("auth.token")}
+            placeholder={t("auth.token")}
+          />
+          <Button
+            variant="filled"
+            type="submit"
+            loading={busy}
+            disabled={busy || token.length === 0}
+          >
+            {busy ? t("auth.signingIn") : t("auth.signIn")}
+          </Button>
+        </form>
+        {error && <div className="error-banner" role="alert">{error}</div>}
+      </Glass>
     </main>
   );
 }

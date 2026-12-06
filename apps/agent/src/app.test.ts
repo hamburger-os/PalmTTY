@@ -30,7 +30,8 @@ async function buildTestApp(config = testConfig()) {
   runtimeDirs.add(runtimeDir);
   return buildApp(config, {
     sessionManager: { runtimeDir },
-    workspaceStore: new MemoryWorkspaceStore()
+    workspaceStore: new MemoryWorkspaceStore(),
+    authSessionsPath: path.join(runtimeDir, "sessions-v1.json")
   });
 }
 
@@ -57,6 +58,59 @@ afterEach(async () => {
 });
 
 describe("HTTP security boundary", () => {
+  it("rate limits only failed logins and reports the wait", async () => {
+    process.env.PALMTTY_TEST_TOKEN = TOKEN;
+    const app = await buildTestApp(parseConfig({
+      server: { port: 7688, exposure: { mode: "local" } },
+      auth: {
+        enabled: true,
+        tokenEnv: "PALMTTY_TEST_TOKEN",
+        sessionTtlMinutes: 60
+      }
+    }));
+
+    // A wrong token still lets the operator walk the budget down; a correct one
+    // in between is accepted and clears it.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        headers: { origin: ORIGIN },
+        payload: { token: "wrong-token" }
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+    const accepted = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      headers: { origin: ORIGIN },
+      payload: { token: TOKEN }
+    });
+    expect(accepted.statusCode).toBe(204);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        headers: { origin: ORIGIN },
+        payload: { token: "wrong-token" }
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+    const limited = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      headers: { origin: ORIGIN },
+      payload: { token: TOKEN }
+    });
+    expect(limited.statusCode).toBe(429);
+    const body = limited.json() as { error?: string; retryAfterSeconds?: number };
+    expect(body.error).toBe("too_many_attempts");
+    expect(body.retryAfterSeconds).toBeGreaterThan(0);
+    expect(Number(limited.headers["retry-after"])).toBe(body.retryAfterSeconds);
+    await app.close();
+  });
+
   it("rejects public source addresses before serving LAN exposure", async () => {
     process.env.PALMTTY_TEST_TOKEN = TOKEN;
     const app = await buildTestApp(parseConfig({

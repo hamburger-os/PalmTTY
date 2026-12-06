@@ -27,7 +27,8 @@ import type {
 export class ApiError extends Error {
   constructor(
     readonly code: string,
-    readonly detail?: string
+    readonly detail?: string,
+    readonly retryAfterSeconds?: number
   ) {
     super(code);
     this.name = "ApiError";
@@ -37,17 +38,22 @@ export class ApiError extends Error {
 async function responseError(response: Response): Promise<never> {
   let code = `http_${response.status}`;
   let detail: string | undefined;
+  let retryAfterSeconds: number | undefined;
   try {
     const body = await response.json() as {
       error?: string;
       message?: string;
+      retryAfterSeconds?: number;
     };
     if (body.error) code = body.error;
     if (body.message) detail = body.message;
+    if (typeof body.retryAfterSeconds === "number") {
+      retryAfterSeconds = body.retryAfterSeconds;
+    }
   } catch {
     // Ignore non-JSON error bodies.
   }
-  throw new ApiError(code, detail);
+  throw new ApiError(code, detail, retryAfterSeconds);
 }
 
 async function responseJson<T>(response: Response): Promise<T> {

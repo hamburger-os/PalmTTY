@@ -199,7 +199,7 @@ export function SpeechReader({ text, sourceId, onClose }: {
         <div className="speech-reader-options">
           {chapters.length > 1 && (
             <label>{t("reader.chapter")}
-              <select className="glass-input glass-select" value={selectedChapter}
+              <select className="palm-input palm-select" value={selectedChapter}
                 onChange={(event) => playFrom(Number(event.target.value))}>
                 {chapters.map((chapter) => (
                   <option key={chapter.paragraph} value={chapter.paragraph}>
@@ -210,7 +210,7 @@ export function SpeechReader({ text, sourceId, onClose }: {
             </label>
           )}
           <label>{t("reader.voice")}
-            <select className="glass-input glass-select" value={voiceUri}
+            <select className="palm-input palm-select" value={voiceUri}
               onChange={(event) => changeVoice(event.target.value)} disabled={!available}>
               <option value="">{t("reader.chooseVoice")}</option>
               {voices.map((voice) => (
@@ -224,7 +224,7 @@ export function SpeechReader({ text, sourceId, onClose }: {
             </select>
           </label>
           <label>{t("reader.rate")}
-            <select className="glass-input glass-select" value={rate} onChange={(event) => {
+            <select className="palm-input palm-select" value={rate} onChange={(event) => {
               stop();
               const next = Number(event.target.value);
               setRate(next);
@@ -238,7 +238,7 @@ export function SpeechReader({ text, sourceId, onClose }: {
           <summary>{t("reader.moreSettings")}</summary>
           <div className="speech-reader-options">
             <label>{t("reader.pitch")}
-              <select className="glass-input glass-select" value={pitch} onChange={(event) => {
+              <select className="palm-input palm-select" value={pitch} onChange={(event) => {
                 stop();
                 const next = Number(event.target.value);
                 setPitch(next);
@@ -248,7 +248,7 @@ export function SpeechReader({ text, sourceId, onClose }: {
               </select>
             </label>
             <label>{t("reader.volume")}
-              <select className="glass-input glass-select" value={volume} onChange={(event) => {
+              <select className="palm-input palm-select" value={volume} onChange={(event) => {
                 stop();
                 const next = Number(event.target.value);
                 setVolume(next);

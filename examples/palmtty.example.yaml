@@ -20,7 +20,7 @@ auth:
   enabled: true
   tokenEnv: PALMTTY_ACCESS_TOKEN
   maxLoginSessions: 32
-  sessionTtlMinutes: 720
+  sessionTtlMinutes: 43200
 
 sessions:
   maxSessions: 8
