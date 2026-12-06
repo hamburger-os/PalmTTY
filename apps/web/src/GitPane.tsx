@@ -513,7 +513,7 @@ export function GitPane({
   };
 
   return (
-    <section className={`git-pane tool-pane glass-content${hasPreview ? " has-preview" : ""}`}>
+    <section className={`git-pane tool-pane pane-surface${hasPreview ? " has-preview" : ""}`}>
       <div className="git-sidebar">
         <div className="tool-pane-toolbar git-main-toolbar">
           <div className="tool-pane-title">
@@ -739,7 +739,7 @@ export function GitPane({
 
             <div className="git-commit-panel">
               <textarea
-                className="glass-input"
+                className="palm-input"
                 rows={3}
                 maxLength={4096}
                 value={commitMessage}
@@ -770,7 +770,7 @@ export function GitPane({
               <div className="git-tools-body">
                 <div className="git-inline-form">
                   <select
-                    className="glass-input"
+                    className="palm-input"
                     value={branchSelection}
                     disabled={!writeReady || busy || branches.length === 0}
                     onChange={(event) => setBranchSelection(event.target.value)}
@@ -800,7 +800,7 @@ export function GitPane({
                 </div>
                 <div className="git-inline-form">
                   <input
-                    className="glass-input"
+                    className="palm-input"
                     value={branchName}
                     maxLength={512}
                     placeholder={t("git.newBranch")}

@@ -8,26 +8,45 @@ import {
 } from "react";
 import type { ITheme } from "@xterm/xterm";
 
-export type ThemeId = "spectrum" | "obsidian" | "frosted";
-export type VisualPerformanceMode = "quality" | "performance";
+/**
+ * PalmTTY presentation state.
+ *
+ * `glisse` owns the material; this module owns the two independent choices
+ * that feed it: the resolved light/dark appearance (Glisse reads `data-theme`)
+ * and the resolved render quality (Glisse reads `data-glisse-refraction`).
+ * Nothing here touches Workspace, Session, authentication or Worker state.
+ */
 
-const THEME_STORAGE_KEY = "palmtty.theme";
-const PERFORMANCE_STORAGE_KEY = "palmtty.visual-performance";
-const DEFAULT_THEME: ThemeId = "spectrum";
-const DEFAULT_PERFORMANCE: VisualPerformanceMode = "quality";
+export type Appearance = "light" | "dark" | "system";
+export type ResolvedAppearance = "light" | "dark";
+export type RenderMode = "auto" | "full" | "reduced";
+export type ResolvedRenderMode = "full" | "reduced";
 
-export const THEMES: readonly ThemeId[] = ["spectrum", "obsidian", "frosted"];
-export const PERFORMANCE_MODES: readonly VisualPerformanceMode[] = [
-  "quality",
-  "performance"
+const APPEARANCE_STORAGE_KEY = "palmtty.appearance";
+const RENDER_STORAGE_KEY = "palmtty.render-mode";
+const DEFAULT_APPEARANCE: Appearance = "system";
+const DEFAULT_RENDER_MODE: RenderMode = "auto";
+
+export const APPEARANCE_OPTIONS: readonly Appearance[] = [
+  "light",
+  "dark",
+  "system"
+];
+export const RENDER_MODE_OPTIONS: readonly RenderMode[] = [
+  "auto",
+  "full",
+  "reduced"
 ];
 
-function isTheme(value: string | null): value is ThemeId {
-  return value === "spectrum" || value === "obsidian" || value === "frosted";
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function isAppearance(value: string | null): value is Appearance {
+  return value === "light" || value === "dark" || value === "system";
 }
 
-function isPerformanceMode(value: string | null): value is VisualPerformanceMode {
-  return value === "quality" || value === "performance";
+function isRenderMode(value: string | null): value is RenderMode {
+  return value === "auto" || value === "full" || value === "reduced";
 }
 
 function readStorage(key: string): string | null {
@@ -46,22 +65,59 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
-function storedTheme(): ThemeId {
-  const value = readStorage(THEME_STORAGE_KEY);
-  return isTheme(value) ? value : DEFAULT_THEME;
+function storedAppearance(): Appearance {
+  const value = readStorage(APPEARANCE_STORAGE_KEY);
+  return isAppearance(value) ? value : DEFAULT_APPEARANCE;
 }
 
-function storedPerformanceMode(): VisualPerformanceMode {
-  const value = readStorage(PERFORMANCE_STORAGE_KEY);
-  return isPerformanceMode(value) ? value : DEFAULT_PERFORMANCE;
+function storedRenderMode(): RenderMode {
+  const value = readStorage(RENDER_STORAGE_KEY);
+  return isRenderMode(value) ? value : DEFAULT_RENDER_MODE;
+}
+
+function systemPrefersDark(): boolean {
+  return window.matchMedia(DARK_QUERY).matches;
+}
+
+export function resolveAppearance(appearance: Appearance): ResolvedAppearance {
+  if (appearance === "system") return systemPrefersDark() ? "dark" : "light";
+  return appearance;
+}
+
+/**
+ * `auto` follows the operating system's reduced-motion setting. Refraction is
+ * the expensive half of liquid glass, so a phone that asked for less motion
+ * also gets the flat material instead of a frame-rate tax.
+ */
+export function resolveRenderMode(
+  mode: RenderMode,
+  reducedMotion: boolean
+): ResolvedRenderMode {
+  if (mode === "auto") return reducedMotion ? "reduced" : "full";
+  return mode;
 }
 
 function applyDocumentAppearance(
-  theme: ThemeId,
-  performanceMode: VisualPerformanceMode
+  appearance: ResolvedAppearance,
+  renderMode: ResolvedRenderMode
 ): void {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.dataset.performance = performanceMode;
+  const root = document.documentElement;
+  root.dataset.theme = appearance;
+  root.dataset.render = renderMode;
+  root.style.colorScheme = appearance;
+  if (renderMode === "reduced") {
+    root.setAttribute("data-glisse-refraction", "off");
+  } else {
+    root.removeAttribute("data-glisse-refraction");
+  }
+  // Browser chrome follows the same token the page uses; no second palette.
+  const themeColor = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]'
+  );
+  if (themeColor) {
+    const background = getComputedStyle(root).getPropertyValue("--bg-base").trim();
+    if (background) themeColor.content = background;
+  }
 }
 
 function applyDocumentMotionState(reducedMotion: boolean): void {
@@ -72,19 +128,23 @@ function applyDocumentMotionState(reducedMotion: boolean): void {
       : "full";
 }
 
+/** Runs before React renders so the first paint already has the right theme. */
 export function initializeThemeDocument(): void {
-  applyDocumentAppearance(storedTheme(), storedPerformanceMode());
-  applyDocumentMotionState(
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const reducedMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  const appearance = storedAppearance();
+  applyDocumentAppearance(
+    resolveAppearance(appearance),
+    resolveRenderMode(storedRenderMode(), reducedMotion)
   );
+  applyDocumentMotionState(reducedMotion);
 }
 
-const TERMINAL_THEMES: Record<ThemeId, ITheme> = {
-  spectrum: {
-    background: "#111820",
+const TERMINAL_THEMES: Record<ResolvedAppearance, ITheme> = {
+  dark: {
+    background: "#080a0d",
     foreground: "#f1f4f8",
     cursor: "#ffffff",
-    cursorAccent: "#111820",
+    cursorAccent: "#080a0d",
     selectionBackground: "#0b8aff55",
     black: "#11161c",
     red: "#fe5b58",
@@ -103,30 +163,7 @@ const TERMINAL_THEMES: Record<ThemeId, ITheme> = {
     brightCyan: "#78e4e2",
     brightWhite: "#ffffff"
   },
-  obsidian: {
-    background: "#040506",
-    foreground: "#eef1f5",
-    cursor: "#ffffff",
-    cursorAccent: "#040506",
-    selectionBackground: "#0b8aff48",
-    black: "#090b0d",
-    red: "#ff6460",
-    green: "#2fd18c",
-    yellow: "#e9b300",
-    blue: "#359cff",
-    magenta: "#b985ff",
-    cyan: "#37c7c7",
-    white: "#d2d8df",
-    brightBlack: "#5e6670",
-    brightRed: "#ff817e",
-    brightGreen: "#5ee6ad",
-    brightYellow: "#ffd35a",
-    brightBlue: "#72bdff",
-    brightMagenta: "#d0a5ff",
-    brightCyan: "#75dfdf",
-    brightWhite: "#ffffff"
-  },
-  frosted: {
+  light: {
     background: "#f6f8fb",
     foreground: "#1b2b3d",
     cursor: "#0b72d5",
@@ -152,10 +189,12 @@ const TERMINAL_THEMES: Record<ThemeId, ITheme> = {
 };
 
 type ThemeContextValue = {
-  theme: ThemeId;
-  setTheme(theme: ThemeId): void;
-  performanceMode: VisualPerformanceMode;
-  setPerformanceMode(mode: VisualPerformanceMode): void;
+  appearance: Appearance;
+  setAppearance(appearance: Appearance): void;
+  resolvedAppearance: ResolvedAppearance;
+  renderMode: RenderMode;
+  setRenderMode(mode: RenderMode): void;
+  resolvedRenderMode: ResolvedRenderMode;
   reducedMotion: boolean;
   terminalTheme: ITheme;
 };
@@ -163,19 +202,30 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeId>(storedTheme);
-  const [performanceMode, setPerformanceModeState] =
-    useState<VisualPerformanceMode>(storedPerformanceMode);
+  const [appearance, setAppearanceState] = useState<Appearance>(storedAppearance);
+  const [renderMode, setRenderModeState] = useState<RenderMode>(storedRenderMode);
+  const [systemDark, setSystemDark] = useState(systemPrefersDark);
   const [reducedMotion, setReducedMotion] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    () => window.matchMedia(REDUCED_MOTION_QUERY).matches
   );
 
-  useEffect(() => {
-    applyDocumentAppearance(theme, performanceMode);
-  }, [performanceMode, theme]);
+  const resolvedAppearance: ResolvedAppearance =
+    appearance === "system" ? (systemDark ? "dark" : "light") : appearance;
+  const resolvedRenderMode = resolveRenderMode(renderMode, reducedMotion);
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    applyDocumentAppearance(resolvedAppearance, resolvedRenderMode);
+  }, [resolvedAppearance, resolvedRenderMode]);
+
+  useEffect(() => {
+    const media = window.matchMedia(DARK_QUERY);
+    const onChange = () => setSystemDark(media.matches);
+    media.addEventListener?.("change", onChange);
+    return () => media.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia(REDUCED_MOTION_QUERY);
 
     const applyMotionState = () => {
       setReducedMotion(media.matches);
@@ -194,34 +244,36 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === THEME_STORAGE_KEY && isTheme(event.newValue)) {
-        setThemeState(event.newValue);
+      if (event.key === APPEARANCE_STORAGE_KEY && isAppearance(event.newValue)) {
+        setAppearanceState(event.newValue);
       }
-      if (
-        event.key === PERFORMANCE_STORAGE_KEY &&
-        isPerformanceMode(event.newValue)
-      ) {
-        setPerformanceModeState(event.newValue);
+      if (event.key === RENDER_STORAGE_KEY && isRenderMode(event.newValue)) {
+        setRenderModeState(event.newValue);
       }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const value = useMemo<ThemeContextValue>(() => ({
-    theme,
-    setTheme(next) {
-      setThemeState(next);
-      writeStorage(THEME_STORAGE_KEY, next);
-    },
-    performanceMode,
-    setPerformanceMode(next) {
-      setPerformanceModeState(next);
-      writeStorage(PERFORMANCE_STORAGE_KEY, next);
-    },
-    reducedMotion,
-    terminalTheme: TERMINAL_THEMES[theme]
-  }), [performanceMode, reducedMotion, theme]);
+  const value = useMemo<ThemeContextValue>(
+    () => ({
+      appearance,
+      setAppearance(next) {
+        setAppearanceState(next);
+        writeStorage(APPEARANCE_STORAGE_KEY, next);
+      },
+      resolvedAppearance,
+      renderMode,
+      setRenderMode(next) {
+        setRenderModeState(next);
+        writeStorage(RENDER_STORAGE_KEY, next);
+      },
+      resolvedRenderMode,
+      reducedMotion,
+      terminalTheme: TERMINAL_THEMES[resolvedAppearance]
+    }),
+    [appearance, resolvedAppearance, renderMode, resolvedRenderMode, reducedMotion]
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

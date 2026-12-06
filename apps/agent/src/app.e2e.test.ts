@@ -130,6 +130,7 @@ type Harness = {
   wsBase: string;
   pty: PtyHarness;
   runtimeDir: string;
+  authSessionsPath: string;
   workerSpawner: EmbeddedWorkerSpawner;
 };
 
@@ -193,12 +194,14 @@ async function startHarness(
 
   const runtimeDir = await mkdtemp(path.join(os.tmpdir(), "palmtty-e2e-"));
   liveRuntimeDirs.add(runtimeDir);
+  const authSessionsPath = path.join(runtimeDir, "sessions-v1.json");
   const pty = createPtyHarness();
   const workerSpawner = new EmbeddedWorkerSpawner(pty);
   liveSpawners.add(workerSpawner);
   const app = await buildApp(config, {
     sessionManager: { runtimeDir, workerSpawner },
-    workspaceStore: new MemoryWorkspaceStore([e2eWorkspace()])
+    workspaceStore: new MemoryWorkspaceStore([e2eWorkspace()]),
+    authSessionsPath
   });
   liveApps.add(app);
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -214,6 +217,7 @@ async function startHarness(
     wsBase: origin.replace(/^http/, "ws"),
     pty,
     runtimeDir,
+    authSessionsPath,
     workerSpawner
   };
 }
@@ -989,7 +993,8 @@ describe("terminal WebSocket integration", () => {
         runtimeDir: harness.runtimeDir,
         workerSpawner: harness.workerSpawner
       },
-      workspaceStore: new MemoryWorkspaceStore([e2eWorkspace()])
+      workspaceStore: new MemoryWorkspaceStore([e2eWorkspace()]),
+      authSessionsPath: harness.authSessionsPath
     });
     liveApps.add(restartedApp);
     const restartedAddress = await restartedApp.listen({ host: "127.0.0.1", port: 0 });
@@ -1002,7 +1007,8 @@ describe("terminal WebSocket integration", () => {
       origin: restartedOrigin,
       wsBase: restartedOrigin.replace(/^http/, "ws")
     };
-    const secondCookie = await login(restartedHarness);
+    // Login sessions survive the Agent restart: the original cookie stays valid.
+    const secondCookie = firstCookie;
 
     const sessionsResponse = await fetch(`${restartedOrigin}/api/v1/sessions`, {
       headers: { cookie: secondCookie }
@@ -1028,22 +1034,16 @@ describe("terminal WebSocket integration", () => {
   }, 10_000);
 
   it("actively closes established sockets when authentication expires", async () => {
-    const harness = await startHarness();
-    const realDateNow = Date.now;
-    const loginNow = realDateNow();
-    let cookie: string;
-    try {
-      // Keep the production-valid 5-minute TTL, but create this one login session
-      // as if almost all of that lifetime had already elapsed.
-      Date.now = () => loginNow - (5 * 60_000 - 3_000);
-      cookie = await login(harness);
-    } finally {
-      Date.now = realDateNow;
-    }
+    const harness = await startHarness((config) => {
+      // Test-only short TTL, below the schema minimum on purpose: the socket
+      // must be closed by the Agent's absolute-expiry timer, not by a request.
+      config.auth.sessionTtlMinutes = 3 / 60;
+    });
+    const cookie = await login(harness);
     const session = await createSession(harness, cookie);
     const socket = socketFor(harness, session.id, cookie);
     const inbox = new MessageInbox(socket);
-    const closed = waitForClose(socket, 5_000);
+    const closed = waitForClose(socket, 6_000);
     await waitForOpen(socket);
     socket.send(JSON.stringify({ type: "resume", lastSeq: 0, cols: 80, rows: 24 }));
     await inbox.next((message) => message.type === "hello");
@@ -1052,7 +1052,7 @@ describe("terminal WebSocket integration", () => {
       code: 1008,
       reason: "Authentication expired"
     });
-  }, 8_000);
+  }, 10_000);
 
   it("cuts off slow clients and retains then cleans up exited sessions", async () => {
     const harness = await startHarness((config) => {

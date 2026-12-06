@@ -84,7 +84,7 @@ READY 本身不代表 durable；从未 adopt 的 Worker 由创建租约自清理
 - terminate / retained-session retirement 都经过 authenticated IPC；
 - restart 会 retire 旧 Session，并按最新 `workspace.terminal` 创建新 Session ID。
 
-登录 Cookie 仍是 Agent 内存状态，所以 Agent restart 后需要重新登录。
+登录 Session 摘要持久化在当前用户数据目录中，因此 Agent restart 后不需要重新登录；浏览器可继续使用原 Cookie 重新附着同一 Session。
 
 ## Workspace tools
 

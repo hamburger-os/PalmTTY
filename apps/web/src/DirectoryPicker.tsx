@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DirectoryListing } from "@palmtty/protocol";
 import { ApiError, browseWorkspaceDirectory } from "./api.js";
+import { Button } from "glisse";
 import { useI18n } from "./i18n.js";
 
 type Props = {
@@ -87,7 +88,7 @@ export function DirectoryPicker({
   }, [browse, startingPath]);
 
   return (
-    <div className="directory-picker glass-control" aria-label={t("workspace.directoryPicker")}>
+    <div className="directory-picker pane-surface" aria-label={t("workspace.directoryPicker")}>
       <div className="directory-picker-heading">
         <div>
           <strong>{t("workspace.directoryPicker")}</strong>
@@ -119,7 +120,7 @@ export function DirectoryPicker({
             ))}
           </div>
 
-          <div className="directory-current glass-content">
+          <div className="directory-current pane-surface">
             <code title={listing.currentPath}>{listing.currentPath}</code>
             <div className="directory-current-actions">
               <button
@@ -168,14 +169,15 @@ export function DirectoryPicker({
             </small>
           )}
 
-          <button
+          <Button
             type="button"
-            className="directory-choose prism-primary"
+            className="directory-choose"
+            variant="filled"
             disabled={busy}
             onClick={() => onChoose(listing.currentPath)}
           >
             {t("workspace.directoryUseCurrent")}
-          </button>
+          </Button>
         </>
       )}
 

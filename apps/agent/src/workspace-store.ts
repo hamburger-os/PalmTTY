@@ -1,12 +1,12 @@
-import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   WorkspaceDefinitionSchema,
   type WorkspaceDefinition
 } from "@palmtty/protocol";
 import { z } from "zod";
+import { ensurePrivateDirectory, writePrivateAtomic } from "./private-file.js";
+import { userDataDir } from "./user-paths.js";
 
 const MAX_WORKSPACES = 256;
 export const WORKSPACE_STORE_VERSION = 4 as const;
@@ -40,25 +40,8 @@ function validateUnique(workspaces: WorkspaceDefinition[]): void {
 }
 
 export function defaultWorkspaceStorePath(): string {
-  if (process.platform === "win32") {
-    return path.join(
-      process.env.APPDATA ?? os.homedir(),
-      "PalmTTY",
-      `workspaces-v${WORKSPACE_STORE_VERSION}.json`
-    );
-  }
-  if (process.platform === "darwin") {
-    return path.join(
-      os.homedir(),
-      "Library",
-      "Application Support",
-      "PalmTTY",
-      `workspaces-v${WORKSPACE_STORE_VERSION}.json`
-    );
-  }
   return path.join(
-    process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"),
-    "palmtty",
+    userDataDir(),
     `workspaces-v${WORKSPACE_STORE_VERSION}.json`
   );
 }
@@ -72,11 +55,7 @@ export class FileWorkspaceStore implements WorkspaceStore {
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
-    const directory = path.dirname(this.filePath);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    if (process.platform !== "win32") {
-      await chmod(directory, 0o700);
-    }
+    await ensurePrivateDirectory(path.dirname(this.filePath));
 
     try {
       const source = await readFile(this.filePath, "utf8");
@@ -156,23 +135,7 @@ export class FileWorkspaceStore implements WorkspaceStore {
       null,
       2
     ) + "\n";
-    const directory = path.dirname(this.filePath);
-    const temporary = path.join(
-      directory,
-      `.${path.basename(this.filePath)}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`
-    );
-    try {
-      await writeFile(temporary, document, {
-        encoding: "utf8",
-        mode: 0o600,
-        flag: "wx"
-      });
-      if (process.platform !== "win32") await chmod(temporary, 0o600);
-      await rename(temporary, this.filePath);
-      if (process.platform !== "win32") await chmod(this.filePath, 0o600);
-    } finally {
-      await rm(temporary, { force: true }).catch(() => undefined);
-    }
+    await writePrivateAtomic(this.filePath, document);
   }
 
   private requireInitialized(): void {

@@ -36,8 +36,17 @@ describe("configuration", () => {
     expect(localAgentUrl(config)).toBe("http://127.0.0.1:7688");
     expect(config.auth.enabled).toBe(true);
     expect(config.auth.maxLoginSessions).toBe(32);
+    expect(config.auth.sessionTtlMinutes).toBe(43200);
     expect(config.sessions.maxSessions).toBe(8);
     expect(config.sessions.exitedRetentionMinutes).toBe(30);
+  });
+
+  it("bounds login-session TTL at the 30-day default and maximum", () => {
+    expect(parseConfig({ auth: { sessionTtlMinutes: 43200 } }).auth.sessionTtlMinutes)
+      .toBe(43200);
+    expect(parseConfig({ auth: { sessionTtlMinutes: 30 } }).auth.sessionTtlMinutes)
+      .toBe(30);
+    expect(() => parseConfig({ auth: { sessionTtlMinutes: 43201 } })).toThrow();
   });
 
   it("names removed configuration keys instead of reporting unknown-key noise", () => {

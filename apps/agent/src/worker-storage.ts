@@ -1,8 +1,8 @@
-import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { writePrivateAtomic } from "./private-file.js";
 import { SessionLaunchRuntimeSchema } from "./workspace-runtime.js";
 
 export const WorkerRecordSchema = z.object({
@@ -76,23 +76,6 @@ export async function ensureRuntimeLayout(runtimeDir: string): Promise<void> {
       await chmod(directory, 0o700);
     }
   }
-}
-
-async function writePrivateAtomic(filePath: string, content: string): Promise<void> {
-  const directory = path.dirname(filePath);
-  const tempPath = path.join(
-    directory,
-    `.${path.basename(filePath)}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`
-  );
-  await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
-  if (process.platform !== "win32") await chmod(tempPath, 0o600);
-  try {
-    await rename(tempPath, filePath);
-  } catch (error) {
-    await unlink(tempPath).catch(() => undefined);
-    throw error;
-  }
-  if (process.platform !== "win32") await chmod(filePath, 0o600);
 }
 
 export async function writeWorkerSecret(

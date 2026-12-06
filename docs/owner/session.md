@@ -90,7 +90,7 @@ Recovery metadata 属于 Worker 自己的 canonical lifecycle state。Worker 会
 - 并发 Session 数量由配置限制，并发创建也计入限制。
 - Session ID 和 endpoint ID 使用随机值，不暴露目录、用户名或 PID。
 - 已退出 Session 默认保留 30 分钟；用户可在 retention 内重新进入查看最后状态，也可以显式“清除”立即让 Worker 释放 xterm、replay 和 metadata 并退出。
-- 登录会话属于 Agent 内存；Agent 重启后终端仍在，但浏览器需要重新登录。
+- 登录会话以 SHA-256 摘要持久化在当前用户数据目录；Agent 重启后终端仍在，浏览器使用原 Cookie 即可继续，无需重新登录（token 轮换或绝对过期除外）。
 
 ## Workspace
 

@@ -33,7 +33,11 @@ pnpm test
 Security, session and reconnect changes should include or update tests for:
 
 - exact Origin rejection for every exposure profile, including `lan` auto-detected private Origins and generated development-LAN Origins remaining exact rather than wildcarded
-- authentication failure
+- authentication failure; failed-login rate limiting counts failures only (a correct token is accepted and resets the budget), an exhausted budget answers 429 with `retryAfterSeconds` + `Retry-After`, and exceeding `maxSessions` still fails closed
+- bootstrap access-token length boundary: exactly 10 characters is accepted, 9 is rejected, and the error message names the configured environment variable plus the required number
+- restart-surviving login sessions: a session created by one Agent instance authenticates the original cookie after a new Agent instance starts against the same persisted session file; only SHA-256 session-id digests (never raw values) appear in that file
+- access-token rotation discards every persisted login session, and corrupt/oversized persisted state starts an empty set without failing Agent startup
+- lazy sliding renewal extends an authenticated session after more than half the TTL elapsed, the extension survives a restart, and renewal is capped at the hard ceiling (`createdAt + 3 × TTL`) so an over-used session still expires; a terminal WebSocket opened with a 30-day TTL stays open (the expiry timer is re-armed in bounded steps instead of overflowing Node's 2^31-1 ms timer limit); `maxLoginSessions` FIFO eviction still applies, and logout revokes exactly one session
 - required WebSocket subprotocol
 - resume-before-input/resize ordering
 - input/size bounds
@@ -141,26 +145,30 @@ This requires the intended PalmTTY config and authentication environment. For se
 - Verify table-cell br/br-slash, HTML comments hidden, sup/sub/u/mark/kbd/small/details/summary rendered without attributes, and script/iframe/img/onerror/URL payloads never interpreted as author HTML.
 - Verify GFM footnotes and alerts, duplicate heading anchor navigation, same-file and Workspace-confined cross-file fragments, local images via the validated image endpoint, no external fetches, and object URL cleanup after switching files.
 - Verify highlighter and unrecognized language fallback, inline/block KaTeX math from bundled fonts, Mermaid valid diagram/injected directive/error paths with lazy import and scriptless iframe CSP; confirm source remains visible on failure.
-- Check all themes and reduced-motion modes on desktop/iOS Safari/Android Chrome, one Markdown vertical scroll owner, independent bounded table/math horizontal scroll, no terminal/Session remount, and existing copy/share/reader/history workflows.
+- Check all appearance (light/dark/system) and render-quality (auto/full/reduced) modes plus reduced motion on desktop/iOS Safari/Android Chrome, one Markdown vertical scroll owner, independent bounded table/math horizontal scroll, no terminal/Session remount, and existing copy/share/reader/history workflows.
 
 ## Web visual validation
 
 For theme or broad Web UI changes, `pnpm lint` includes `pnpm theme:check`; then run the `.agents/skills/palmtty-theme-review/SKILL.md` procedure and manually cover:
 
-- Spectrum / Obsidian / Frosted;
-- Quality / Performance;
-- system reduced motion;
-- login/loading/home/workspace dialog/directory picker/confirmation;
+- light / dark × follow-system, with `system` following `prefers-color-scheme`;
+- render quality auto / full / reduced (自动 / 完整 / 省电), including `auto` under system reduced-motion;
+- system reduced motion, and a hidden tab pausing decorative animation;
+- login/connecting, home with empty, live and exited workspace/session states, workspace dialog, directory picker, destructive confirmation;
+- the appearance sheet from both entry points (home topbar gear and workbench overflow sheet): appearance, motion & refraction, terminal text size refitting a mounted terminal in place, language and sign-out; no inline appearance/language selects remain on connecting/login/home;
+- the session switcher sheet when more than one live session exists, switching without remounting xterm/WebSocket;
+- the workbench header as one row with four icon tabs, connection status dot and an overflow **sheet** (restart / touch mode / appearance); the overflow must be a native-dialog top-layer sheet whose buttons are tappable on a real phone — an in-place popover is a failure because the fixed workbench layer and the terminal canvas paint over it; the dead Tools button must be absent; the mobile key bar remains a separate region with its 44px targets, its Browse/Interact policy now lives in the overflow sheet, and sending Enter/`/`/arrow keys from the key bar must NOT open the soft keyboard when it was closed (only the explicit Keyboard button / Long Text focus xterm); home offers an extra `＋` new-session action on a workspace that already has a live session so a second independent terminal can be started;
 - a long workspace form, confirming header/footer actions remain reachable while only the body owns primary dialog scrolling;
 - terminal connected/reconnecting/closed, confirming the outer frame gutter and xterm canvas use one terminal surface while the nested FitAddon mount remains geometry-only;
 - scrollbar/fit regression: the browser terminal must use a 4 CSS px `scrollbar.width` on coarse-pointer devices and 8 CSS px with a precise pointer; do not reintroduce `scrollbar-gutter: stable` or put padding/border on the FitAddon mount. On real iPhone Safari and Android Chrome verify the right gutter is visually compact, no terminal column or last row is clipped, swipes and inertial scrolling remain xterm-owned, alternate-screen mouse tracking still works, and keyboard/rotation/refit do not restart a Session. Pure policy tests and CI do not certify real-device behavior.
 - on mobile Safari/Chrome (real device preferred), generate more than one viewport of normal-buffer output, swipe in both directions across the terminal content and confirm xterm-owned movement is continuous and retains natural release inertia while the page remains fixed; return to the live bottom and verify the final text row is fully visible with no lower-half clipping; separately drag the xterm scrollbar thumb in both directions; let new output arrive while scrolled back and confirm it does not force the viewport to the bottom; verify all editable controls compute to at least 16px; verify tap-to-focus/explicit keyboard control opens the soft keyboard, the header/terminal/key bar all remain inside the visible area above it, typed input is visible, keyboard dismissal restores the workbench, initial page load is correctly sized, and pinch zoom remains available; while still pinch-zoomed, reopen/focus the keyboard and confirm viewport framing remains active instead of falling back to 100dvh; use `?viewportDebug=1` to record inner/client/visual viewport size, offsets, scale, DPR and focus if behavior differs; enter an alternate-buffer or mouse-tracking TUI and confirm xterm keeps its mode-aware touch semantics; rotate the device and trigger browser/soft-keyboard viewport changes, confirming mount-driven refit does not reconnect the Session or emit redundant geometry when rows/cols are unchanged; verify Enter submits an interactive prompt, Ctrl then an arrow emits the modified navigation action, Ctrl/Alt armed states clear after a successful action and after disconnect, Shift+Tab/Ctrl+J/Ctrl+D work from the core row, and opening the secondary key row keeps PgUp/PgDn/Home/End/editing shortcuts reachable without causing page-level vertical scrolling;
-- on mobile Files, verify `.md`/`.markdown` defaults to rendered GFM (headings, lists, tables, fenced code, task items) with a source toggle and a single vertical preview scroll owner; wide 5–8-column tables must keep Chinese and Latin words readable at meaningful column widths, scroll horizontally inside a bounded table-only viewport with an overflow-only swipe hint and keyboard arrow scrolling, and preserve natural wrapping of long paragraphs/URLs. Short 1–2-column tables should fit without an unnecessary horizontal hint. Test portrait/short landscape, the three themes and both performance modes, browser zoom/rotation, sideways gestures that do not drag the page and vertical swipes over a table that still scroll the article; internal relative links open workspace files without path escape, external links use a new noopener/noreferrer tab, Markdown HTML/event handlers/javascript/data URL probes cannot execute, and remote Markdown images cause no network requests. Confirm the 512 KiB truncation warning, full-file copy/share/read-aloud, theme contrast and terminal connection stability across switches;
+- on mobile Files, verify `.md`/`.markdown` defaults to rendered GFM (headings, lists, tables, fenced code, task items) with a source toggle and a single vertical preview scroll owner; wide 5–8-column tables must keep Chinese and Latin words readable at meaningful column widths, scroll horizontally inside a bounded table-only viewport with an overflow-only swipe hint and keyboard arrow scrolling, and preserve natural wrapping of long paragraphs/URLs. Short 1–2-column tables should fit without an unnecessary horizontal hint. Test portrait/short landscape, light/dark/system and auto/full/reduced, browser zoom/rotation, sideways gestures that do not drag the page and vertical swipes over a table that still scroll the article; internal relative links open workspace files without path escape, external links use a new noopener/noreferrer tab, Markdown HTML/event handlers/javascript/data URL probes cannot execute, and remote Markdown images cause no network requests. Confirm the 512 KiB truncation warning, full-file copy/share/read-aloud, appearance contrast and terminal connection stability across switches;
 - on mobile Files, open a deeply nested text file and confirm the toolbar prioritizes the basename, exposes the parent path secondarily, copies the complete text, uses the system file Share sheet when available and downloads otherwise; repeat with a text file larger than 512 KiB and confirm preview truncation is disclosed while Copy still returns the complete file; use “History” and confirm it opens Git file history even when the Workspace cwd is a subdirectory of a larger repository;
 - on mobile Git, confirm “更改 / 历史” remains reachable with a clean worktree, History paginates without requiring write enablement, commit selection shows metadata + changed files, file selection shows that commit diff, and back navigation remains reachable on both narrow and wide layouts;
 - portrait and short landscape layouts;
-- a live terminal while changing appearance, confirming there is no xterm/WebSocket recreation or recovery reset;
-- static theme contract checks confirming locale/presentation state is not a terminal transport-lifecycle dependency.
+- a live terminal while changing appearance and render quality, confirming there is no xterm/WebSocket recreation, no `lastSeq` reset and no recovery reset;
+- icon/installability checks: `/favicon.ico` must return an icon content type (not HTML), every declared PNG size must load, `manifest.webmanifest` must declare 192/512 `any` icons plus a maskable icon, the apple-touch icon must exist, `Page.getInstallabilityErrors` must be empty, and no corrupt/truncated icon may be served;
+- static theme contract checks confirming locale/presentation state is not a terminal transport-lifecycle dependency and that no retired material marker (`glass-*`, `prism-primary`, `--spectrum-*`, `data-performance`) remains.
 
 ## Manual Windows validation before a release
 
@@ -178,7 +186,7 @@ For theme or broad Web UI changes, `pnpm lint` includes `pnpm theme:check`; then
 - clear the exited Session and confirm the retained card/history disappears immediately;
 - resize the browser;
 - close/reopen the browser view without losing PTY;
-- restart only the PalmTTY Agent, sign in again and return to the same live Session;
+- restart only the PalmTTY Agent and return to the same live Session with the existing browser login (the persisted session means no sign-in is required unless the access token was rotated);
 - switch phone network or background/foreground and reconnect;
 - verify stale/new browser state recovers via snapshot;
 - verify legacy `host` / `trustedOrigins` / `secureCookies` / `unsafeAllowInsecureLan` config is rejected; verify `lan` requires auth, rejects public client source addresses, and derives only private/overlay HTTP Origins; verify `reverseProxy`/`https` accept only explicit HTTPS Origins;
@@ -191,7 +199,7 @@ For theme or broad Web UI changes, `pnpm lint` includes `pnpm theme:check`; then
 - run the source quick-start on a real supported Linux host and create a native Host-shell Workspace;
 - create a `0600` autostart env file, install with `pnpm autostart install`, and verify `status` reports enabled + active;
 - confirm a group/world-readable env file is rejected by the installer;
-- create a live Session, run `pnpm autostart restart`, sign in again and confirm the existing Worker/PTY can be rediscovered rather than being killed by systemd;
+- create a live Session, run `pnpm autostart restart`, keep the existing browser login (no re-sign-in unless the stored session expired or the token rotated) and confirm the existing Worker/PTY can be rediscovered rather than being killed by systemd;
 - if headless boot startup is desired, enable user lingering explicitly according to host policy and verify the user service starts after reboot; do not claim the pre-reboot PTY survived.
 
 ## Review evidence

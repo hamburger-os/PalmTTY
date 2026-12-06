@@ -71,6 +71,44 @@ export class FixedWindowLimiter {
     return true;
   }
 
+  /**
+   * Whether `key` has already used its budget, without consuming any.
+   *
+   * Login uses this so a correct credential is never penalised by earlier
+   * typos: only failed verification records a failure.
+   */
+  isBlocked(key: string, now = Date.now()): boolean {
+    const current = this.buckets.get(key);
+    if (!current) return false;
+    if (now - current.startedAt >= this.windowMs) {
+      this.buckets.delete(key);
+      return false;
+    }
+    return current.count >= this.limit;
+  }
+
+  /** Milliseconds until `key`'s window ends; 0 when it is not rate limited. */
+  retryAfterMs(key: string, now = Date.now()): number {
+    const current = this.buckets.get(key);
+    if (!current) return 0;
+    const remaining = current.startedAt + this.windowMs - now;
+    return remaining > 0 ? remaining : 0;
+  }
+
+  recordFailure(key: string, now = Date.now()): void {
+    const current = this.buckets.get(key);
+    if (!current || now - current.startedAt >= this.windowMs) {
+      this.prune(now);
+      if (!this.buckets.has(key) && this.buckets.size >= this.maxBuckets) {
+        const oldestKey = this.buckets.keys().next().value as string | undefined;
+        if (oldestKey) this.buckets.delete(oldestKey);
+      }
+      this.buckets.set(key, { startedAt: now, count: 1 });
+      return;
+    }
+    current.count += 1;
+  }
+
   reset(key: string): void {
     this.buckets.delete(key);
   }

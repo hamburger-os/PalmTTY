@@ -8,7 +8,36 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 
 ## [Unreleased]
 
-<!-- Add pending changes here. -->
+### Added
+
+- Add a `＋` new-session action on a workspace that already has a live session, so one workspace can run several independent terminals and the workbench session switcher can move between them.
+- Add one Appearance & motion sheet as the single appearance entry: appearance (light / dark / follow system), motion & refraction (auto / full / battery saver), terminal text size, language and sign-out. It opens from the home topbar gear and the workbench overflow sheet, and a text-size change refits a mounted terminal in place without reconnecting.
+
+### Changed
+
+- Replace the PalmTTY-owned three-theme clear-glass material with `glisse@1.0.2` (MIT), which now owns the glass material and shell components. PalmTTY keeps one semantic layer: appearance tokens, flat content surfaces (`.pane-surface` / `.terminal-surface`), native field classes, the ambient backdrop canvas and documented `--lg-*` overrides. Glass stays chrome-only; terminal, Git, Files, Artifacts, Markdown and reader content remain flat.
+- Collapse the theme choice to `light` / `dark` / `follow system`, resolved in the browser and applied as `data-theme`. xterm now has two keyed palettes (dark, light); an appearance change still updates `terminal.options.theme` in place without recreating the terminal, reconnecting the WebSocket or resetting recovery. The browser preferences are `palmtty.appearance` and `palmtty.render-mode`.
+- Replace Quality / Performance rendering modes with `auto` / `full` / `reduced` (Auto / Full / Battery saver). `auto` follows `prefers-reduced-motion`; `reduced` disables glisse refraction and lowers blur. The single ambient backdrop canvas is rasterized from appearance tokens on appearance/resize only and never animates per frame.
+- Rework the home information architecture into one workspace list. Each workspace is one row (status, name, runtime summary, resume/new-session action, edit, terminate) with live/exited sessions as compact nested lines; the separate Workspaces and Activities sections are gone.
+- Compress the session workbench header into one row: back, workspace/session title (session switcher when more than one live session exists), four icon tabs, connection status and an overflow button whose actions (restart / touch mode / appearance) open a native-dialog Sheet on the top layer. The permanently hidden Tools button is removed; the mobile key bar keeps its 44px targets, the Browse/Interact policy moves to that sheet, and sending a special key only restores focus when xterm already had it.
+- Rewrite `scripts/theme-check.mjs` for the glisse contract: no native dialogs, `filter: blur()`, `mix-blend-mode`, `will-change`, `transition: all`, application `backdrop-filter`, component hard-coded colours or legacy material markers, while keeping the existing terminal/viewport/IME/keybar/Git-scroll/file-export contracts and real icon assets.
+- Persist browser login sessions across Agent restart: only the SHA-256 digest of each random session id, its creation/expiry timestamps and a fingerprint derived from the configured access token are stored in the current-user data directory (`sessions-v1.json`, versioned strict schema, atomic `0600` write). Missing, corrupt, oversized or token-mismatched state starts an empty set without blocking Agent startup.
+- Raise the default `auth.sessionTtlMinutes` from 720 (12 hours) to 43200 (30 days), with lazy sliding renewal once less than half the TTL remains (renewal writes are debounced to at most one per 60 seconds). Renewal is capped at a hard absolute ceiling of three times the TTL, the browser cookie is issued with that ceiling as `maxAge`, and `maxLoginSessions` FIFO eviction plus logout revocation are unchanged.
+- Lower the bootstrap access-token minimum length from 16 to 10 characters; one shared constant drives both validation and the diagnostic message.
+
+### Removed
+
+- **Breaking (user-visible):** remove the Spectrum, Obsidian and Frosted themes, the clear-glass classes and tokens, the prism primary surface, the four-colour ambient identity, and the inline appearance/performance/language selectors on the connecting, login and home screens. There is no compatibility layer, alias or migration; the retired `palmtty.theme` / `palmtty.visual-performance` browser values are ignored. Visual rules now live only in `.agents/skills/palmtty-theme/SKILL.md`.
+
+### Fixed
+
+- Fix terminal WebSockets closing immediately under the 30-day default session TTL: the auth-expiry timer is now re-armed in bounded steps instead of exceeding Node's `2^31-1` ms timer limit (which clamped it to 1 ms).
+- Keep key-bar presses from dropping keyboard focus: focus state is sampled on pointerdown and xterm is re-focused only when it had focus before the press, so typing continues while a closed soft keyboard stays closed.
+- Restore the phone-anchored, safe-area-aware destructive confirmation, and give the workspace editor dialog its theme surface again instead of the browser default dialog background.
+- Restore the mobile 16px editable-control coverage for glisse fields (including login), and re-assert the mobile-controls, key-bar order and Git-sidebar scroll-ownership contracts in `scripts/theme-check.mjs`.
+- Move the four workbench icon tabs onto the shared compact touch target instead of ad-hoc 32–34px geometry.
+- Remove the leftover `AmbientBackground` component from the retired material implementation, and read the runtime `theme-color` from `--bg-base` instead of a duplicated literal.
+- Repair the corrupt committed `icon-192.png` / `icon-512.png` (bad IDAT CRC / zlib Adler-32, truncated 512) and regenerate a rounded-square icon family: `favicon.ico` (16/32/48), `icon-16/32/48/180/192/512.png` and `icon-maskable-512.png`. The manifest declares a maskable icon, `index.html` declares the `.ico`/PNG/Apple-touch set and one dynamic `theme-color`, and the Windows installer plus shortcuts use `packaging/windows/palmttty.ico`.
 
 ## [0.4.0]
 

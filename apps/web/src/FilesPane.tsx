@@ -320,7 +320,7 @@ export function FilesPane({
   };
 
   return (
-    <section className={`files-pane tool-pane glass-content${selectedPath ? " has-preview" : ""}`}>
+    <section className={`files-pane tool-pane pane-surface${selectedPath ? " has-preview" : ""}`}>
       <div className="file-browser">
         <div className="tool-pane-toolbar">
           <div className="tool-pane-title">
