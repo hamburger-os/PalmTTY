@@ -225,6 +225,9 @@ if (/\.palm-dialog\s*\{[^}]*\bposition\s*:/su.test(themeCss)) {
 if (!styles.includes(".palm-dialog::backdrop {")) {
   fail("apps/web/src/styles.css [modal-viewport] dialog backdrop must be themed");
 }
+if (!themeCss.includes("--lg-scrim: var(--overlay)")) {
+  fail("apps/web/src/theme.css [modal-viewport] glisse dialog/sheet scrim must be token-owned");
+}
 
 for (const marker of [
   "<TerminalView",

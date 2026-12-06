@@ -35,9 +35,12 @@ import { workspaceRuntimeSummary } from "./workspace-runtime-helpers.js";
 type AuthState = { enabled: boolean; authenticated: boolean };
 type WorkspaceEditor = WorkspacePublic | "new" | null;
 type SessionAction =
+  | { kind: "start"; session: SessionPublic }
   | { kind: "terminate"; session: SessionPublic }
   | { kind: "clear"; session: SessionPublic }
   | null;
+
+type SessionBusy = { id: string; kind: "start" | "terminate" | "clear" };
 
 const ICON_PROPS = {
   width: 18,
@@ -74,18 +77,6 @@ const EDIT_ICON = (
   </svg>
 );
 
-const STOP_ICON = (
-  <svg {...ICON_PROPS}>
-    <rect x="6" y="6" width="12" height="12" rx="2.5" />
-  </svg>
-);
-
-const PLAY_ICON = (
-  <svg {...ICON_PROPS}>
-    <path d="M8 5.5v13l11-6.5z" />
-  </svg>
-);
-
 const PLUS_ICON = (
   <svg {...ICON_PROPS}>
     <path d="M12 5v14" />
@@ -116,7 +107,7 @@ export function App() {
   const [workspaceEditor, setWorkspaceEditor] = useState<WorkspaceEditor>(null);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
-  const [sessionBusyId, setSessionBusyId] = useState<string | null>(null);
+  const [sessionBusy, setSessionBusy] = useState<SessionBusy | null>(null);
   const [creatingWorkspaceId, setCreatingWorkspaceId] = useState<string | null>(null);
   const [sessionAction, setSessionAction] = useState<SessionAction>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -251,13 +242,33 @@ export function App() {
     }
   };
 
-  const openWorkspaceSession = async (workspace: WorkspacePublic) => {
-    const live = liveSessionFor(workspace.id);
-    if (live) {
-      setActiveSession(live);
-      return;
+  const startSession = async (session: SessionPublic) => {
+    if (!isTerminalSessionState(session.state) || session.state === "stopping") {
+      return false;
     }
-    await createWorkspaceSession(workspace);
+
+    setSessionBusy({ id: session.id, kind: "start" });
+    setActionError(null);
+    try {
+      // Restart retires the retained session and returns a replacement with a
+      // new id, so the old row is removed and the replacement prepended.
+      const result = await restartSession(session.id);
+      setSessions((current) => [
+        result.session,
+        ...current.filter(
+          (item) =>
+            item.id !== session.id && item.id !== result.session.id
+        )
+      ]);
+      setActiveSession(result.session);
+      return true;
+    } catch (cause) {
+      setActionError(formatError(cause, "session_action_failed", translateError));
+      await refreshCatalog().catch(() => undefined);
+      return false;
+    } finally {
+      setSessionBusy(null);
+    }
   };
 
   const stateLabel = (state: SessionPublic["state"]) => {
@@ -284,7 +295,7 @@ export function App() {
   const stopSession = async (session: SessionPublic) => {
     if (!isActiveSessionState(session.state) || session.state === "stopping") return false;
 
-    setSessionBusyId(session.id);
+    setSessionBusy({ id: session.id, kind: "terminate" });
     setActionError(null);
     try {
       await terminateSession(session.id);
@@ -294,14 +305,14 @@ export function App() {
       setActionError(formatError(cause, "session_action_failed", translateError));
       return false;
     } finally {
-      setSessionBusyId(null);
+      setSessionBusy(null);
     }
   };
 
   const clearSession = async (session: SessionPublic) => {
     if (!isTerminalSessionState(session.state)) return false;
 
-    setSessionBusyId(session.id);
+    setSessionBusy({ id: session.id, kind: "clear" });
     setActionError(null);
     try {
       await deleteSession(session.id);
@@ -311,7 +322,7 @@ export function App() {
       setActionError(formatError(cause, "session_action_failed", translateError));
       return false;
     } finally {
-      setSessionBusyId(null);
+      setSessionBusy(null);
     }
   };
 
@@ -424,12 +435,7 @@ export function App() {
         style={{ borderRadius: 20 }}
       >
         <div className="workspace-row-main">
-          <button
-            type="button"
-            className="workspace-open"
-            onClick={() => void openWorkspaceSession(workspace)}
-            disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
-          >
+          <div className="workspace-open">
             <span
               className={"status-dot " + (primarySession ? "running" : "idle")}
               aria-hidden="true"
@@ -444,62 +450,39 @@ export function App() {
                 })}
               </small>
             </span>
-          </button>
+          </div>
           <div className="workspace-row-actions">
-            <Button
-              variant="filled"
-              icon={primarySession ? PLAY_ICON : PLUS_ICON}
-              aria-label={primarySession
-                ? t("workspaces.resumeSession")
-                : t("workspaces.newSession")}
-              disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
-              onClick={() => void openWorkspaceSession(workspace)}
-            >
-              <span className="workspace-primary-label">
-                {primarySession
-                  ? t("workspaces.resumeSession")
-                  : t("workspaces.newSession")}
-              </span>
-            </Button>
             <Button
               variant="glass"
               icon={EDIT_ICON}
               aria-label={t("workspaces.edit")}
+              title={t("workspaces.edit")}
               onClick={() => {
                 setWorkspaceError(null);
                 setWorkspaceEditor(workspace);
               }}
             />
-            {primarySession && (
-              <Button
-                variant="glass"
-                icon={PLUS_ICON}
-                aria-label={t("workspaces.newSession")}
-                title={t("workspaces.newSession")}
-                disabled={sessionBusyId !== null || creatingWorkspaceId !== null}
-                onClick={() => void createWorkspaceSession(workspace)}
-              />
-            )}
-            {primarySession && (
-              <Button
-                variant="glass"
-                destructive
-                icon={STOP_ICON}
-                aria-label={t("sessions.terminate")}
-                disabled={sessionBusyId !== null || primarySession.state === "stopping"}
-                onClick={() => {
-                  setActionError(null);
-                  setSessionAction({ kind: "terminate", session: primarySession });
-                }}
-              />
-            )}
+            <Button
+              variant="filled"
+              icon={PLUS_ICON}
+              aria-label={t("workspaces.newSession")}
+              title={t("workspaces.newSession")}
+              disabled={sessionBusy !== null || creatingWorkspaceId !== null}
+              onClick={() => void createWorkspaceSession(workspace)}
+            >
+              <span className="workspace-primary-label">
+                {t("workspaces.newSession")}
+              </span>
+            </Button>
           </div>
         </div>
         {workspaceSessions.length > 0 && (
           <ul className="session-lines">
             {workspaceSessions.map((session) => {
               const active = isActiveSessionState(session.state);
-              const busy = sessionBusyId === session.id;
+              const busy = sessionBusy?.id === session.id;
+              const stopping = session.state === "stopping";
+              const busyKind = busy ? sessionBusy.kind : null;
               return (
                 <li className="session-line" key={session.id}>
                   <span
@@ -509,23 +492,62 @@ export function App() {
                   <span className="session-line-text">
                     {t("sessions.terminal")} · {sessionDetail(session)}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="glass"
-                    destructive={active}
-                    disabled={sessionBusyId !== null || session.state === "stopping"}
-                    onClick={() => {
-                      setActionError(null);
-                      setSessionAction({
-                        kind: active ? "terminate" : "clear",
-                        session
-                      });
-                    }}
-                  >
-                    {busy
-                      ? (active ? t("sessions.terminating") : t("sessions.clearing"))
-                      : (active ? t("sessions.terminate") : t("sessions.clear"))}
-                  </Button>
+                  <div className="session-line-actions">
+                    {active ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="glass"
+                          disabled={sessionBusy !== null || stopping}
+                          onClick={() => setActiveSession(session)}
+                        >
+                          {t("sessions.enter")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="glass"
+                          destructive
+                          disabled={sessionBusy !== null || stopping}
+                          onClick={() => {
+                            setActionError(null);
+                            setSessionAction({ kind: "terminate", session });
+                          }}
+                        >
+                          {busyKind === "terminate"
+                            ? t("sessions.terminating")
+                            : t("sessions.terminate")}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="glass"
+                          disabled={sessionBusy !== null}
+                          onClick={() => {
+                            setActionError(null);
+                            setSessionAction({ kind: "start", session });
+                          }}
+                        >
+                          {t("sessions.start")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="glass"
+                          destructive
+                          disabled={sessionBusy !== null}
+                          onClick={() => {
+                            setActionError(null);
+                            setSessionAction({ kind: "clear", session });
+                          }}
+                        >
+                          {busyKind === "clear"
+                            ? t("sessions.clearing")
+                            : t("sessions.clear")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -605,27 +627,35 @@ export function App() {
 
           {sessionAction && (
             <ConfirmDialog
-              title={sessionAction.kind === "terminate"
-                ? t("sessions.terminateTitle")
-                : t("sessions.clearTitle")}
-              message={sessionAction.kind === "terminate"
-                ? t("sessions.terminateConfirm", {
-                    count: sessionAction.session.connections
-                  })
-                : t("sessions.clearConfirm")}
-              confirmLabel={sessionAction.kind === "terminate"
-                ? t("sessions.terminate")
-                : t("sessions.clear")}
+              title={sessionAction.kind === "start"
+                ? t("sessions.startTitle")
+                : sessionAction.kind === "terminate"
+                  ? t("sessions.terminateTitle")
+                  : t("sessions.clearTitle")}
+              message={sessionAction.kind === "start"
+                ? t("sessions.startConfirm")
+                : sessionAction.kind === "terminate"
+                  ? t("sessions.terminateConfirm", {
+                      count: sessionAction.session.connections
+                    })
+                  : t("sessions.clearConfirm")}
+              confirmLabel={sessionAction.kind === "start"
+                ? t("sessions.start")
+                : sessionAction.kind === "terminate"
+                  ? t("sessions.terminate")
+                  : t("sessions.clear")}
               danger
-              busy={sessionBusyId === sessionAction.session.id}
+              busy={sessionBusy?.id === sessionAction.session.id}
               error={actionError}
               onCancel={() => setSessionAction(null)}
               onConfirm={() => {
                 const action = sessionAction;
                 void (async () => {
-                  const success = action.kind === "terminate"
-                    ? await stopSession(action.session)
-                    : await clearSession(action.session);
+                  const success = action.kind === "start"
+                    ? await startSession(action.session)
+                    : action.kind === "terminate"
+                      ? await stopSession(action.session)
+                      : await clearSession(action.session);
                   if (success) setSessionAction(null);
                 })();
               }}

@@ -10,7 +10,6 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 
 ### Added
 
-- Add a `＋` new-session action on a workspace that already has a live session, so one workspace can run several independent terminals and the workbench session switcher can move between them.
 - Add one Appearance & motion sheet as the single appearance entry: appearance (light / dark / follow system), motion & refraction (auto / full / battery saver), terminal text size, language and sign-out. It opens from the home topbar gear and the workbench overflow sheet, and a text-size change refits a mounted terminal in place without reconnecting.
 
 ### Changed
@@ -18,7 +17,7 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 - Replace the PalmTTY-owned three-theme clear-glass material with `glisse@1.0.2` (MIT), which now owns the glass material and shell components. PalmTTY keeps one semantic layer: appearance tokens, flat content surfaces (`.pane-surface` / `.terminal-surface`), native field classes, the ambient backdrop canvas and documented `--lg-*` overrides. Glass stays chrome-only; terminal, Git, Files, Artifacts, Markdown and reader content remain flat.
 - Collapse the theme choice to `light` / `dark` / `follow system`, resolved in the browser and applied as `data-theme`. xterm now has two keyed palettes (dark, light); an appearance change still updates `terminal.options.theme` in place without recreating the terminal, reconnecting the WebSocket or resetting recovery. The browser preferences are `palmtty.appearance` and `palmtty.render-mode`.
 - Replace Quality / Performance rendering modes with `auto` / `full` / `reduced` (Auto / Full / Battery saver). `auto` follows `prefers-reduced-motion`; `reduced` disables glisse refraction and lowers blur. The single ambient backdrop canvas is rasterized from appearance tokens on appearance/resize only and never animates per frame.
-- Rework the home information architecture into one workspace list. Each workspace is one row (status, name, runtime summary, resume/new-session action, edit, terminate) with live/exited sessions as compact nested lines; the separate Workspaces and Activities sections are gone.
+- Rework the home information architecture into one workspace list with a strict two-level action hierarchy: a workspace row is informational (status, name, runtime summary, body not clickable) plus edit and new-session only, where every new-session adds an independent terminal; the nested session lines carry enter and terminate while running and start (confirmed restart that replaces the exited session with a new id) and clear when exited. The separate Workspaces and Activities sections are gone.
 - Compress the session workbench header into one row: back, workspace/session title (session switcher when more than one live session exists), four icon tabs, connection status and an overflow button whose actions (restart / touch mode / appearance) open a native-dialog Sheet on the top layer. The permanently hidden Tools button is removed; the mobile key bar keeps its 44px targets, the Browse/Interact policy moves to that sheet, and sending a special key only restores focus when xterm already had it.
 - Rewrite `scripts/theme-check.mjs` for the glisse contract: no native dialogs, `filter: blur()`, `mix-blend-mode`, `will-change`, `transition: all`, application `backdrop-filter`, component hard-coded colours or legacy material markers, while keeping the existing terminal/viewport/IME/keybar/Git-scroll/file-export contracts and real icon assets.
 - Persist browser login sessions across Agent restart: only the SHA-256 digest of each random session id, its creation/expiry timestamps and a fingerprint derived from the configured access token are stored in the current-user data directory (`sessions-v1.json`, versioned strict schema, atomic `0600` write). Missing, corrupt, oversized or token-mismatched state starts an empty set without blocking Agent startup.
@@ -31,6 +30,7 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 
 ### Fixed
 
+- Confirmation dialogs dim the whole viewport again: the card is aligned above the phone safe area instead of shrinking the glisse dialog element, whose `inset: 0` scrim child was being clipped to a band.
 - Fix terminal WebSockets closing immediately under the 30-day default session TTL: the auth-expiry timer is now re-armed in bounded steps instead of exceeding Node's `2^31-1` ms timer limit (which clamped it to 1 ms).
 - Keep key-bar presses from dropping keyboard focus: focus state is sampled on pointerdown and xterm is re-focused only when it had focus before the press, so typing continues while a closed soft keyboard stays closed.
 - Restore the phone-anchored, safe-area-aware destructive confirmation, and give the workspace editor dialog its theme surface again instead of the browser default dialog background.
@@ -123,7 +123,6 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 - **Upgrade note:** moving from `0.1.0` to `0.2.0` requires replacing those legacy exposure fields with one explicit `local`, `lan`, `reverseProxy`, or `https` profile. PalmTTY intentionally provides no compatibility migration; review the current examples before restarting the Agent.
 
 ### Fixed
-
 - Make Windows CI and installed-runtime cleanup resilient to asynchronous detached Worker shutdown and transient Win32/antivirus file locks, without hiding actual lifecycle/test failures. Keep Dependabot Node typings on the supported Node 22 runtime major.
 
 
@@ -172,7 +171,6 @@ The project follows a Keep-a-Changelog-style structure and uses Semantic Version
 - Root `package.json` as the single release/runtime version source; private workspace packages no longer carry duplicate version fields and `/api/v1/health` reports that root version.
 
 ### Fixed
-
 - Make Draft Release publication object-stable: validate the Create Release REST response directly, retain its Release ID for promotion/rollback, and stop depending on access-sensitive draft enumeration to rediscover a release that was just created.
 - Fix GitHub Release verification for pre-created annotated tags: source authority now comes from the verified remote peeled tag target, while Release metadata no longer incorrectly requires `target_commitish` to equal the locked SHA after the tag already exists.
 - Fix reusable Release gate concurrency/ref handling so Security Audit and CodeQL cannot cancel each other under the caller workflow context, while each gate checks out the exact passed release SHA.

@@ -242,18 +242,8 @@ h2 {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: var(--touch-target);
   padding: var(--space-1) 0;
   color: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-}
-
-.workspace-row .workspace-open:hover:not(:disabled) {
-  background: transparent;
-  border-color: transparent;
 }
 
 .workspace-open-copy {
@@ -310,13 +300,21 @@ h2 {
 .session-line-text {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.session-line .lg-button {
+.session-line-actions {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.session-line-actions .lg-button {
   min-height: var(--touch-target-compact);
   border-radius: var(--radius-full);
 }
@@ -532,21 +530,24 @@ dialog.palm-dialog:modal {
   overflow: hidden;
 }
 
+/* Native (non-glisse) dialogs dim through ::backdrop; glisse dialogs and
+   sheets dim through their own scrim child, both driven by --overlay. */
 .palm-dialog::backdrop {
   background: var(--overlay);
 }
 
 /* Compact destructive confirmations sit above the phone safe area. glisse's
-   dialog is a full-screen centred layer, so the dialog box itself is anchored. */
+   dialog is a full-screen layer whose scrim is a child element, so the dialog
+   itself must stay full-screen; only the card is aligned to the bottom edge. */
 @media (max-width: 620px) {
   dialog.confirm-dialog[open] {
-    inset:
-      auto
+    box-sizing: border-box;
+    place-items: end center;
+    padding:
+      0
       max(12px, env(safe-area-inset-right))
       max(12px, env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
-    height: auto;
-    margin: 0;
   }
 
   .confirm-dialog .lg-dialog-actions > button {
@@ -919,12 +920,8 @@ button.directory-choose {
     flex: 0 0 auto;
   }
 
-  .workspace-primary-label {
-    display: none;
-  }
-
   .session-line {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .workspace-dialog-header {
